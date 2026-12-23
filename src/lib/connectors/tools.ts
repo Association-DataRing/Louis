@@ -14,6 +14,7 @@ import { db } from "@/db";
 import { documentChunks, documents, providerKeys } from "@/db/schema";
 import { runTool, toolError, toolOk } from "@/lib/tools/result";
 import { generateAndStore, storeBuffer } from "@/lib/docgen";
+import { buildRunCodeTool, codeExecutionEnabled } from "@/lib/sandbox/tool";
 import {
   applyTrackedEdits,
   extractDocxBodyText,
@@ -442,6 +443,14 @@ export async function buildToolsForUser(
         });
       }),
   });
+
+  if (await codeExecutionEnabled()) {
+    tools.run_code = buildRunCodeTool({
+      userId,
+      scopedDocIds: scoped ? scopedDocSet : null,
+      folderId: generatedDocFolderId,
+    });
+  }
 
   // ───────────────────────────────────────────────────────────────────────
   // Document manipulation tools — opèrent sur les fichiers que

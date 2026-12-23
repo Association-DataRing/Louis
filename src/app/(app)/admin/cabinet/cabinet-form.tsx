@@ -70,6 +70,20 @@ export function CabinetForm({
         <p className="text-xs text-muted-foreground">{t("disclaimerHelp")}</p>
       </section>
 
+      <section className="space-y-2">
+        <Label htmlFor="codeExecutionEnabled">
+          <input
+            id="codeExecutionEnabled"
+            name="codeExecutionEnabled"
+            type="checkbox"
+            defaultChecked={initial?.codeExecutionEnabled ?? true}
+            className="size-4 accent-primary"
+          />
+          {t("codeExecutionLabel")}
+        </Label>
+        <p className="text-xs text-muted-foreground">{t("codeExecutionHelp")}</p>
+      </section>
+
       {state?.ok === false && (
         <Alert variant="destructive">
           <AlertDescription>{state.error}</AlertDescription>

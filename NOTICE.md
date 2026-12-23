@@ -31,6 +31,10 @@ Quelques dépendances notables :
   `ghcr.io/association-dataring/louis-minio` ; le tag de l'image correspond au
   tag des sources.
 
+L'image `louis-sandbox` contient Python et les bibliothèques listées dans
+`sandbox/requirements.txt` (licences MIT, BSD, Apache-2.0, PSF, MIT-CMU), ainsi
+que les polices Liberation (SIL Open Font License 1.1).
+
 ## Polices
 
 - **Geist Sans / Geist Mono** (Vercel) — SIL Open Font License 1.1

@@ -91,6 +91,9 @@ Document complémentaire de [`../../SECURITY.md`](../../SECURITY.md).
 - **Mitigation** :
   - Le modèle a accès SEULEMENT aux tools que Louis lui expose. Pas
     d'email tool en v0.1. Pas de tool d'exfiltration de données.
+  - `run_code` exécute du code écrit par le modèle, donc potentiellement
+    dicté par ce document : conteneur sans réseau ni secret, fichiers
+    produits contrôlés. Voir [`sandbox.md`](./sandbox.md).
   - L'user voit le tool call dans l'UI (chip cliquable) → comportement
     suspect détectable visuellement
 - **Limite** : un user qui copie-colle lui-même les données vers

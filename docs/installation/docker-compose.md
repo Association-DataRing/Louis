@@ -21,7 +21,7 @@ cp .env.example .env
 echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
 
-# 2. Services d'infrastructure (Postgres + Redis + MinIO + Gotenberg)
+# 2. Services d'infrastructure (Postgres + Redis + MinIO + Gotenberg + sandbox)
 docker compose up -d
 
 # 3. Schéma DB

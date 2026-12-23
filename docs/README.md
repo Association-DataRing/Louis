@@ -34,6 +34,7 @@ projet.
 ### Sécurité
 
 - [`security/threat-model.md`](./security/threat-model.md) — modèle de menace
+- [`security/sandbox.md`](./security/sandbox.md) : exécution de code par les agents
 - [`security/secret-rotation.md`](./security/secret-rotation.md) — rotation `ENCRYPTION_KEY`, `AUTH_SECRET`
 - `security/secnumcloud-checklist.md` — préparation SecNumCloud (v0.2)
 

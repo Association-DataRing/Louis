@@ -83,6 +83,13 @@ describe("effectfulOutcomes / assessDeliverable", () => {
     ]);
   });
 
+  it("run_code : un échec suivi d'un succès est rattrapé, pas l'inverse", () => {
+    const ko = toolResult("run_code", { ok: false, error: "NameError" });
+    const ok = toolResult("run_code", { ok: true, data: { files: [] } });
+    expect(assessDeliverable([ko, ok]).allOk).toBe(true);
+    expect(assessDeliverable([ok, ko]).allOk).toBe(false);
+  });
+
   it("agrège plusieurs outils effectifs", () => {
     const parts: SavedPart[] = [
       toolResult("generate_document", { ok: true, data: {} }),

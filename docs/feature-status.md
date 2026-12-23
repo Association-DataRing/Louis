@@ -102,6 +102,7 @@
 |---|---|---|---|
 | `generate_document` (DOCX + PDF preview Gotenberg) | 🟢 | `lib/docgen/`, `connectors/tools.ts:generate_document` | Schéma sections typé (titres 1-4, paragraphes, listes, blockquotes, tables, sauts de page, séparateurs) |
 | `edit_document` (tracked edits ::before/::after/::reason) | 🟢 | `lib/docgen/docx-tracked.ts`, `chat/edit-card.tsx` | Card cliquable accept/reject inline |
+| `run_code` (Python isolé : XLSX, PPTX, DOCX, PDF, graphiques) | 🟢 | `sandbox/`, `lib/sandbox/` | Conteneur sans réseau, désactivable dans `/admin/cabinet`. Cf. `security/sandbox.md` |
 | DOCX → PDF fidèle via Gotenberg | 🟢 | `lib/docgen/libreoffice.ts` | Fallback LibreOffice local, puis HTML mammoth |
 
 ## Synthèse Phase 0

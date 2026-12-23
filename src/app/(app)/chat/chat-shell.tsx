@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { ThinkingIndicator } from "./thinking-indicator";
 import { ReasoningBlock } from "./reasoning-block";
 import { ApprovalCard, type ApprovalRequestData } from "./approval-card";
+import { RunCodeDetail } from "./run-code-detail";
 import { AgentStepsWrapper } from "./agent-steps-wrapper";
 import {
   ToolTimeline,
@@ -51,6 +52,7 @@ import { ModelPicker } from "./model-picker";
 import { editUserMessageAndTrim, forkConversation } from "./actions";
 import { uiPartsFromSaved } from "@/lib/ai/saved-parts";
 import {
+  documentArtifactsFromToolResult,
   unwrapToolResult,
   type DocumentArtifactMeta,
 } from "@/lib/ai/tool-result";
@@ -73,6 +75,9 @@ import {
   IconDownload,
   IconFileTypePdf,
   IconFileTypeDocx,
+  IconFileTypePpt,
+  IconFileTypeXls,
+  IconFile,
   IconAlertTriangle,
   IconPencil,
   IconEye,
@@ -318,7 +323,7 @@ type DocCard =
       variant: "download";
       documentId: string;
       filename: string;
-      format: "docx" | "pdf";
+      format: string;
       title: string;
     };
 
@@ -365,6 +370,16 @@ function buildDocCards(
           doc: d,
         });
       }
+    } else if (p.type === "tool-run_code") {
+      for (const a of documentArtifactsFromToolResult("run_code", p.output)) {
+        byId.set(a.documentId, {
+          variant: "download",
+          documentId: a.documentId,
+          filename: a.filename,
+          format: a.format,
+          title: t("docCards.generated"),
+        });
+      }
     }
   }
 
@@ -403,6 +418,13 @@ function buildDocCards(
   return [...byId.values()];
 }
 
+const FORMAT_ICONS: Record<string, typeof IconFile> = {
+  pdf: IconFileTypePdf,
+  docx: IconFileTypeDocx,
+  xlsx: IconFileTypeXls,
+  pptx: IconFileTypePpt,
+};
+
 function DocumentDownloadCard({
   title,
   filename,
@@ -413,11 +435,11 @@ function DocumentDownloadCard({
   title: string;
   filename: string;
   documentId: string;
-  format: "docx" | "pdf";
+  format: string;
   onPreview: () => void;
 }) {
   const t = useTranslations("chat");
-  const Icon = format === "pdf" ? IconFileTypePdf : IconFileTypeDocx;
+  const Icon = FORMAT_ICONS[format] ?? IconFile;
   return (
     <div className="rounded-md border border-primary/30 bg-primary/5 px-4 py-3 max-w-[85%] flex items-center gap-3 transition-shadow hover:shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300">
       <button
@@ -437,9 +459,15 @@ function DocumentDownloadCard({
         <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
           {title}
         </p>
-        <p className="text-sm font-medium truncate">{filename}</p>
+        <p className="text-sm font-medium truncate" title={filename}>
+          {filename}
+        </p>
         <p className="text-[10px] text-muted-foreground mt-0.5">
-          {format === "pdf" ? t("docCards.pdfType") : t("docCards.docxType")}
+          {format === "pdf"
+            ? t("docCards.pdfType")
+            : format === "docx"
+              ? t("docCards.docxType")
+              : t("docCards.fileType", { ext: format.toUpperCase() })}
         </p>
       </button>
       <div className="flex items-center gap-2 shrink-0">
@@ -583,6 +611,7 @@ const RICH_TOOLS = new Set([
   "legifrance_search",
   "pappers_search",
   "pappers_get",
+  "run_code",
 ]);
 
 /** Construit les lignes de la timeline d'outils à partir des parts d'un message. */
@@ -735,6 +764,10 @@ function ToolPart({
       results: PappersResultView[];
     }>(output);
     if (d?.results?.length) return <PappersResults results={d.results} />;
+  }
+
+  if (name === "run_code" && !isPending) {
+    return <RunCodeDetail input={input} output={output} />;
   }
 
   if (name === "pappers_get" && !isPending) {
@@ -2427,17 +2460,21 @@ export function ChatShell({
       const p = last.parts[i] as { type: string; output?: unknown };
       if (
         p.type !== "tool-generate_document" &&
-        p.type !== "tool-edit_document"
+        p.type !== "tool-edit_document" &&
+        p.type !== "tool-run_code"
       )
         continue;
-      const d = unwrapToolResult<GeneratedDocument | EditedDocument>(p.output);
-      if (!d || !d.document_id) continue;
-      if (lastAutoOpenedDocId.current === d.document_id) return;
-      lastAutoOpenedDocId.current = d.document_id;
+      const [d] = documentArtifactsFromToolResult(
+        p.type.slice("tool-".length),
+        p.output
+      );
+      if (!d) continue;
+      if (lastAutoOpenedDocId.current === d.documentId) return;
+      lastAutoOpenedDocId.current = d.documentId;
       try {
-        window.sessionStorage.setItem("louis:lastAutoOpenedDoc", d.document_id);
+        window.sessionStorage.setItem("louis:lastAutoOpenedDoc", d.documentId);
       } catch {}
-      setOpenDoc({ documentId: d.document_id, targetText: "" });
+      setOpenDoc({ documentId: d.documentId, targetText: "" });
       return;
     }
   }, [messages, setOpenDoc, initialMessageIds]);

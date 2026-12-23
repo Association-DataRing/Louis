@@ -1,0 +1,565 @@
+"""Bac à sable de Louis : exécute du Python non fiable et rend les fichiers créés.
+
+Un seul fichier, stdlib uniquement, trois niveaux de confiance :
+
+  serve    root sans privilège (seules capacités : SETUID et SETGID). Reçoit les
+           demandes, lance les étapes ci-dessous, tue ce qui dépasse. Ne lit
+           jamais un fichier écrit par le code exécuté.
+  run      uid 65000. Pose les limites et le filtre seccomp, puis se remplace par
+           le code de l'agent.
+  collect  uid 65000, après la mort de tout processus du code. Contrôle et
+           renvoie les fichiers de output/.
+  kill     uid 65000. Tue tous les processus de cet uid.
+  wipe     uid 65000. Vide l'espace de travail.
+
+Une exécution à la fois. Si le ménage échoue, le superviseur s'arrête et Docker
+relance un conteneur propre.
+"""
+
+import base64
+import ctypes
+import json
+import os
+import re
+import resource
+import select
+import shutil
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from http.server import BaseHTTPRequestHandler
+from xml.parsers import expat
+
+UID = 65000
+WORK = "/work"
+SOCKET = "/run/sandbox/sandbox.sock"
+MB = 1024 * 1024
+
+RUN_SECONDS = min(int(os.environ.get("SANDBOX_RUN_SECONDS", "60")), 120)
+QUEUE_SECONDS = 60
+MAX_REQUEST = 80 * MB
+MAX_FILES = 10
+MAX_FILE = 25 * MB
+MAX_OUTPUT = 30 * MB
+MAX_LOG = 20_000
+
+
+# ── Étape « run » (uid 65000) ───────────────────────────────────────────────
+
+# Le profil seccomp de Docker bloque déjà une bonne part de ces appels. On ferme
+# ici le réseau (y compris la socket du superviseur), les IPC qui survivraient à
+# l'exécution, et la surface du noyau dont un script bureautique n'a pas besoin.
+DENIED_SYSCALLS = (
+    "socket shmget msgget semget mq_open ptrace process_vm_readv "
+    "process_vm_writev pidfd_getfd add_key request_key keyctl unshare setns "
+    "mount umount2 fsopen open_tree move_mount pivot_root chroot bpf "
+    "perf_event_open userfaultfd io_uring_setup"
+).split()
+
+
+def deny_syscalls():
+    lib = ctypes.CDLL("libseccomp.so.2", use_errno=True)
+    lib.seccomp_init.restype = ctypes.c_void_p
+    lib.seccomp_init.argtypes = [ctypes.c_uint32]
+    lib.seccomp_rule_add_array.argtypes = [
+        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p,
+    ]
+    lib.seccomp_load.argtypes = [ctypes.c_void_p]
+    allow, eperm = 0x7FFF0000, 0x00050001
+    ctx = lib.seccomp_init(allow)
+    if not ctx:
+        raise OSError("seccomp_init")
+    for name in DENIED_SYSCALLS:
+        number = lib.seccomp_syscall_resolve_name(name.encode())
+        if number == -1:
+            raise OSError(f"seccomp: appel inconnu {name}")
+        if lib.seccomp_rule_add_array(ctx, eperm, number, 0, None) != 0:
+            raise OSError(f"seccomp: règle refusée {name}")
+    if lib.seccomp_load(ctx) != 0:
+        raise OSError("seccomp_load")
+
+
+def run():
+    request = json.load(sys.stdin.buffer)
+    os.chdir(WORK)
+    for folder in ("input", "output", ".tmp"):
+        os.mkdir(folder)
+    for item in request["files"]:
+        with open(os.path.join("input", os.path.basename(item["name"])), "xb") as f:
+            f.write(base64.b64decode(item["data"]))
+    with open(".tmp/main.py", "w", encoding="utf-8") as f:
+        f.write(request["code"])
+    shutil.copytree("/opt/sandbox/mpl", ".tmp/mpl")
+    del request
+
+    # Priorité minimale : l'étape « kill » doit pouvoir démarrer pendant une
+    # bombe de processus.
+    os.nice(19)
+    # Premier désigné si la mémoire du conteneur est épuisée.
+    with open("/proc/self/oom_score_adj", "w") as f:
+        f.write("1000")
+    for limit, value in (
+        (resource.RLIMIT_CPU, RUN_SECONDS),
+        (resource.RLIMIT_AS, 1024 * MB),
+        (resource.RLIMIT_FSIZE, 64 * MB),
+        (resource.RLIMIT_NPROC, 48),
+        (resource.RLIMIT_NOFILE, 256),
+        (resource.RLIMIT_CORE, 0),
+    ):
+        resource.setrlimit(limit, (value, value))
+    os.dup2(os.open("/dev/null", os.O_RDONLY), 0)
+    for fd, name in ((1, ".tmp/stdout"), (2, ".tmp/stderr")):
+        os.dup2(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), fd)
+    deny_syscalls()
+    os.execve(
+        sys.executable,
+        [sys.executable, "-I", "-B", "-u", "-X", "utf8", f"{WORK}/.tmp/main.py"],
+        {
+            "HOME": f"{WORK}/.tmp",
+            "TMPDIR": f"{WORK}/.tmp",
+            "MPLCONFIGDIR": f"{WORK}/.tmp/mpl",
+            "MPLBACKEND": "Agg",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "LANG": "C.UTF-8",
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+        },
+    )
+
+
+# ── Étape « collect » (uid 65000) ───────────────────────────────────────────
+
+class Refused(Exception):
+    """Fichier que Louis ne doit pas recevoir. Le message est lu par le modèle."""
+
+
+OFFICE = {".docx", ".xlsx", ".pptx"}
+MAGIC = {".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff"}
+TEXT = {".csv", ".txt", ".md", ".json"}
+
+# Tout ce qui ferait appeler une adresse distante à l'ouverture du fichier (par
+# Word, Excel ou le LibreOffice de l'aperçu) : c'est la seule sortie possible
+# pour des données lues ici. Les liens cliquables restent permis.
+FORMULA_TAGS = {"f", "definedName", "formula", "formula1", "formula2"}
+BAD_FORMULA = re.compile(
+    r"\b(WEBSERVICE|IMAGE|DDE|RTD|CALL|REGISTER(\.ID)?|EXEC)\s*\(|\|\s*'"
+    r"|'\s*https?:|(file|ftp|smb):|\\\\",
+    re.I,
+)
+# \x00 marque le début de chaque champ : son nom est le premier mot.
+BAD_FIELD = re.compile(
+    r"\x00[\s\"]*(INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DDE|DDEAUTO|DATABASE|RD)\b", re.I
+)
+BAD_TAGS = {
+    "attachedTemplate", "subDoc", "altChunk", "mailMerge", "externalBook",
+    "externalReference", "OLEObject", "oleObject", "control",
+}
+RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships "
+REMOTE = re.compile(r"^\s*(\w[\w+.-]*:|//|\\\\)", re.I)
+BAD_PART = re.compile(
+    r"vbaProject|vbaData|macrosheets|dialogsheets|activeX|embeddings/|externalLinks/"
+    r"|connections\.xml|queryTables|afchunk",
+    re.I,
+)
+# Parties binaires inertes. Toute autre partie doit être du XML contrôlé.
+INERT_PART = re.compile(
+    r"/$|\.(png|jpe?g|gif|bmp|tiff?|emf|wmf|wdp|odttf|ttf|fntdata)$|printerSettings\d*\.bin$",
+    re.I,
+)
+
+
+def check_xml(data, name):
+    """Contrôle une partie XML d'un fichier Office sans jamais suivre de lien."""
+    stack, formula, fields = [], [], []
+
+    def start(tag, raw):
+        local = tag.rsplit(" ", 1)[-1]
+        if local in FORMULA_TAGS and not FORMULA_TAGS.intersection(stack):
+            formula.clear()
+        stack.append(local)
+        attrs = {k.rsplit(" ", 1)[-1]: v for k, v in raw.items()}
+        if local in BAD_TAGS or RELATIONSHIPS + "link" in raw or RELATIONSHIPS + "href" in raw:
+            raise Refused(f"contenu lié ou incorporé ({name})")
+        if local == "Relationship" and not attrs.get("Type", "").endswith("/hyperlink"):
+            external = attrs.get("TargetMode", "").lower() == "external"
+            if external or REMOTE.match(attrs.get("Target", "")):
+                raise Refused(f"contenu distant lié ({name})")
+        if local == "fldSimple":
+            fields.append("\x00" + attrs.get("instr", ""))
+        if local == "fldChar" and attrs.get("fldCharType") == "begin":
+            fields.append("\x00")
+        if local in ("imagedata", "fill", "image", "stroke", "background"):
+            for key in ("src", "href", "althref"):
+                if REMOTE.match(attrs.get(key, "")):
+                    raise Refused(f"image distante liée ({name})")
+        if "macroEnabled" in attrs.get("ContentType", ""):
+            raise Refused("macros")
+
+    def chars(value):
+        if FORMULA_TAGS.intersection(stack):
+            formula.append(value)
+        elif "instrText" in stack[-2:]:
+            fields.append(value)
+
+    def end(_tag):
+        if stack.pop() in FORMULA_TAGS and BAD_FORMULA.search("".join(formula)):
+            raise Refused(f"formule qui appelle une ressource externe ({name})")
+
+    def doctype(*_):
+        raise Refused(f"DOCTYPE ({name})")
+
+    parser = expat.ParserCreate(namespace_separator=" ")
+    parser.StartElementHandler = start
+    parser.CharacterDataHandler = chars
+    parser.EndElementHandler = end
+    parser.StartDoctypeDeclHandler = doctype
+    try:
+        parser.Parse(data, True)
+    except expat.ExpatError:
+        raise Refused(f"XML invalide ({name})")
+    # Une instruction de champ peut être découpée en plusieurs morceaux.
+    if BAD_FIELD.search("".join(fields)):
+        raise Refused(f"champ Word qui charge une ressource externe ({name})")
+
+
+def check_office(path):
+    try:
+        with zipfile.ZipFile(path) as archive:
+            parts = archive.infolist()
+            names = [p.filename for p in parts]
+            if "[Content_Types].xml" not in names:
+                raise Refused("ce n'est pas un fichier Office")
+            if len(set(n.lower() for n in names)) != len(names):
+                raise Refused("parties en double")
+            if len(parts) > 5000 or sum(p.file_size for p in parts) > 200 * MB:
+                raise Refused("trop volumineux une fois décompressé")
+            for part in parts:
+                name = part.filename
+                # Un graphique PowerPoint embarque ses données en .xlsx.
+                if re.search(r"embeddings/[^/]+\.xlsx$", name, re.I):
+                    with archive.open(part) as inner:
+                        check_office(inner)
+                elif BAD_PART.search(name):
+                    raise Refused(f"contenu actif ou incorporé ({name})")
+                elif not INERT_PART.search(name):
+                    check_xml(archive.read(part), name)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, RuntimeError,
+            NotImplementedError):
+        raise Refused("ce n'est pas un fichier Office valide")
+
+
+def check_pdf(path):
+    from pypdf import PdfReader
+    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+
+    active = {"/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/GoToR", "/GoToE", "/Rendition"}
+
+    def walk(value):
+        if isinstance(value, DictionaryObject):
+            if "/JS" in value or "/EmbeddedFile" == value.get("/Type") or value.get("/S") in active:
+                raise Refused("PDF avec action ou fichier incorporé")
+            opening = value.get("/OpenAction")
+            if "/AA" in value or ("/S" in value and "/Next" in value) or (
+                isinstance(opening, DictionaryObject) and opening.get("/S") != "/GoTo"
+            ):
+                raise Refused("PDF avec action automatique")
+            for key in value:
+                walk(value.raw_get(key))
+        elif isinstance(value, ArrayObject):
+            for item in list.__iter__(value):
+                walk(item)
+
+    try:
+        reader = PdfReader(path)
+        if reader.is_encrypted:
+            raise Refused("PDF chiffré")
+        ids = {(n, gen) for gen, table in reader.xref.items() for n in table}
+        ids |= {(n, 0) for n in reader.xref_objStm}
+        for number, generation in ids:
+            walk(IndirectObject(number, generation, reader).get_object())
+    except Refused:
+        raise
+    except Exception:
+        raise Refused("PDF illisible")
+
+
+def read_output(name):
+    ext = os.path.splitext(name)[1].lower().replace(".jpeg", ".jpg")
+    if ext not in OFFICE and ext not in MAGIC and ext not in TEXT:
+        allowed = " ".join(sorted(OFFICE | set(MAGIC) | TEXT))
+        raise Refused(f"format non autorisé, formats acceptés : {allowed}")
+    path = f"{WORK}/output/{name}"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused("ce n'est pas un fichier ordinaire")
+        if info.st_size == 0:
+            raise Refused("fichier vide")
+        if info.st_size > MAX_FILE:
+            raise Refused("dépasse 25 Mo")
+        data = f.read(MAX_FILE + 1)
+    if ext in OFFICE:
+        check_office(path)
+    elif ext in MAGIC:
+        if not data.startswith(MAGIC[ext]):
+            raise Refused("le contenu ne correspond pas à l'extension")
+        if ext == ".pdf":
+            check_pdf(path)
+    else:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Refused("texte non UTF-8")
+    return data
+
+
+def read_log(name):
+    try:
+        fd = os.open(f"{WORK}/.tmp/{name}", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            size = os.fstat(fd).st_size
+            if size <= MAX_LOG:
+                data = f.read(MAX_LOG)
+            else:
+                half = MAX_LOG // 2
+                head = f.read(half)
+                f.seek(-half, os.SEEK_END)
+                data = head + b"\n[...]\n" + f.read(half)
+        return data.decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def collect():
+    resource.setrlimit(resource.RLIMIT_AS, (768 * MB, 768 * MB))
+    files, refused, total = [], [], 0
+    try:
+        names = sorted(os.listdir(f"{WORK}/output"))
+    except OSError:
+        names = []
+    for name in names[:50]:
+        shown = name.encode("utf-8", "replace").decode()[:120]
+        try:
+            if len(files) >= MAX_FILES:
+                raise Refused(f"plus de {MAX_FILES} fichiers")
+            data = read_output(name)
+            total += len(data)
+            if total > MAX_OUTPUT:
+                raise Refused("dépasse 30 Mo au total")
+            files.append({"name": shown, "data": base64.b64encode(data).decode()})
+        except Refused as reason:
+            refused.append({"name": shown, "reason": str(reason)})
+        except (OSError, MemoryError, RecursionError):
+            refused.append({"name": shown, "reason": "illisible"})
+    stderr = read_log("stderr")
+    if os.statvfs(WORK).f_bavail == 0:
+        # Le message d'erreur du code n'a pas pu s'écrire non plus.
+        stderr += "\nespace disque épuisé (256 Mo)"
+    json.dump(
+        {
+            "stdout": read_log("stdout"),
+            "stderr": stderr,
+            "files": files,
+            "refused": refused,
+        },
+        sys.stdout,
+    )
+
+
+def kill():
+    try:
+        os.kill(-1, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def wipe():
+    # Le code a pu retirer ses propres droits sur ses dossiers.
+    for folder, children, _ in os.walk(WORK):
+        for child in children:
+            path = os.path.join(folder, child)
+            if not os.path.islink(path):
+                os.chmod(path, 0o700)
+    for entry in list(os.scandir(WORK)):
+        if entry.is_dir(follow_symlinks=False):
+            shutil.rmtree(entry.path)
+        else:
+            os.unlink(entry.path)
+
+
+# ── Superviseur ─────────────────────────────────────────────────────────────
+
+lock = threading.Lock()
+
+
+def step(name, **options):
+    """Lance une étape sous l'uid sans privilège, avec un environnement vide."""
+    return subprocess.Popen(
+        [sys.executable, "-I", "-B", "-X", "utf8", __file__, name],
+        user=UID, group=UID, extra_groups=[], cwd="/", env={}, umask=0o077,
+        start_new_session=True, **options,
+    )
+
+
+def survivors():
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/status") as f:
+                status = f.read()
+        except OSError:
+            continue
+        if f"\nUid:\t{UID}\t" in status and "\nState:\tZ" not in status:
+            return True
+    return False
+
+
+def clean(wiped):
+    """Aucun processus ni fichier ne doit survivre. Sinon, conteneur neuf."""
+    try:
+        deadline = time.monotonic() + 15
+        while True:
+            step("kill").wait(10)
+            if not survivors():
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError("processus survivants")
+            time.sleep(0.05)
+        if wiped and step("wipe").wait(20) != 0:
+            raise RuntimeError("espace de travail non vidé")
+    except Exception as error:
+        print("ménage impossible, arrêt :", error, file=sys.stderr, flush=True)
+        os._exit(1)
+
+
+def hung_up(connection):
+    readable, _, _ = select.select([connection], [], [], 0)
+    return bool(readable) and connection.recv(1, socket.MSG_PEEK) == b""
+
+
+def execute(body, connection):
+    started = time.monotonic()
+    outcome = "ok"
+    try:
+        process = step("run", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        try:
+            process.stdin.write(body)
+            process.stdin.close()
+        except BrokenPipeError:
+            pass
+        while process.poll() is None:
+            if time.monotonic() - started > RUN_SECONDS:
+                outcome = "timeout"
+                break
+            if hung_up(connection):
+                return None
+            time.sleep(0.02)
+        if outcome == "ok" and process.returncode != 0:
+            outcome = "killed" if process.returncode < 0 else "error"
+        clean(wiped=False)
+        process.wait(5)
+        collector = step("collect", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            raw, _ = collector.communicate(timeout=40)
+            result = json.loads(raw)
+        except (subprocess.TimeoutExpired, ValueError):
+            result = {"stdout": "", "stderr": "", "files": [],
+                      "refused": [{"name": "output", "reason": "contrôle impossible"}]}
+        return {"outcome": outcome, "ms": round((time.monotonic() - started) * 1000), **result}
+    finally:
+        clean(wiped=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 60
+
+    def log_message(self, *_):
+        pass
+
+    def reply(self, status, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.reply(200, {"ok": True})
+
+    def do_POST(self):
+        # En développement le service écoute en TCP local : cet en-tête empêche
+        # une page web ouverte sur la même machine de l'appeler.
+        if self.headers.get("X-Louis-Sandbox") != "1" or self.path != "/run":
+            return self.reply(404, {"error": "not_found"})
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self.reply(411, {"error": "length"})
+        if not 0 < length <= MAX_REQUEST:
+            return self.reply(413, {"error": "too_large"})
+        # Le verrou précède la lecture : une seule demande en mémoire à la fois.
+        if not lock.acquire(timeout=QUEUE_SECONDS):
+            return self.reply(503, {"error": "busy"})
+        try:
+            body = self.rfile.read(length)
+            if len(body) != length:
+                return
+            result = execute(body, self.connection)
+        finally:
+            lock.release()
+        if result is not None:
+            self.reply(200, result)
+
+
+class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+class TcpServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def serve():
+    # Seuls autres endroits inscriptibles par tous : y laisser un fichier
+    # permettrait de transmettre des données d'une exécution à la suivante.
+    for shared in ("/dev/shm", "/dev/mqueue"):
+        if os.path.isdir(shared):
+            os.chmod(shared, 0o700)
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    clean(wiped=True)
+    port = os.environ.get("SANDBOX_TCP_PORT")
+    if port:
+        server = TcpServer(("0.0.0.0", int(port)), Handler)
+    else:
+        # Groupe 1001 : celui de l'app, seule autorisée à se connecter.
+        os.chown(os.path.dirname(SOCKET), -1, os.getgid())
+        os.chmod(os.path.dirname(SOCKET), 0o750)
+        if os.path.exists(SOCKET):
+            os.unlink(SOCKET)
+        os.umask(0o117)
+        server = UnixServer(SOCKET, Handler)
+    print("sandbox prête", flush=True)
+    server.serve_forever()
+
+
+def health():
+    port = os.environ.get("SANDBOX_TCP_PORT")
+    family = socket.AF_INET if port else socket.AF_UNIX
+    with socket.socket(family, socket.SOCK_STREAM) as s:
+        s.settimeout(3)
+        s.connect(("127.0.0.1", int(port)) if port else SOCKET)
+        s.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        sys.exit(0 if b" 200 " in s.recv(64) else 1)
+
+
+if __name__ == "__main__":
+    {"serve": serve, "health": health, "run": run, "collect": collect,
+     "kill": kill, "wipe": wipe}[sys.argv[1]]()

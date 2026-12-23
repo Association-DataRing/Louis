@@ -24,6 +24,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "doc.delete": "Document supprimé",
   "doc.save": "Document enregistré",
   "cabinet.update": "Configuration cabinet modifiée",
+  "code.run": "Code exécuté par un agent",
   "auth.login": "Connexion",
   "auth.login.failed": "Échec de connexion",
   "auth.password.change": "Mot de passe modifié",

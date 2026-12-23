@@ -5,7 +5,11 @@ import { toolResultOk } from "@/lib/ai/tool-result";
  * Outils EFFECTIFS : ceux qui produisent un livrable (document) plutôt que de
  * seulement lire/chercher. C'est sur eux que porte la vérification.
  */
-export const EFFECTFUL_TOOLS = new Set(["generate_document", "edit_document"]);
+export const EFFECTFUL_TOOLS = new Set([
+  "generate_document",
+  "edit_document",
+  "run_code",
+]);
 
 export type EffectfulOutcome = { tool: string; ok: boolean; error?: string };
 
@@ -44,7 +48,16 @@ export type DeliverableAssessment = {
 export function assessDeliverable(parts: SavedPart[]): DeliverableAssessment {
   const outcomes = effectfulOutcomes(parts);
   const failures = outcomes
-    .filter((o) => !o.ok)
+    // Un script en erreur puis corrigé est le fonctionnement normal de
+    // run_code : seul compte un échec qu'aucun succès ne suit.
+    .filter(
+      (o, i) =>
+        !o.ok &&
+        !(
+          o.tool === "run_code" &&
+          outcomes.slice(i + 1).some((later) => later.tool === o.tool && later.ok)
+        )
+    )
     .map((o) => ({ tool: o.tool, error: o.error }));
   return {
     hadEffectful: outcomes.length > 0,

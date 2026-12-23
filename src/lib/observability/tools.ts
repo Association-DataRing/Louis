@@ -9,7 +9,11 @@ export type ToolCategory = "connector" | "document" | "rag" | "mcp";
 /** Famille d'un outil à partir de son nom, pour borner les agrégats. */
 function categorize(toolName: string): ToolCategory {
   if (toolName.startsWith("mcp__")) return "mcp";
-  if (toolName === "generate_document" || toolName === "edit_document") {
+  if (
+    toolName === "generate_document" ||
+    toolName === "edit_document" ||
+    toolName === "run_code"
+  ) {
     return "document";
   }
   if (
