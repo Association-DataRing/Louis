@@ -24,6 +24,13 @@ Quelques dépendances notables :
 | [Drizzle ORM](https://github.com/drizzle-team/drizzle-orm) | Apache-2.0  | ORM (prévu)        |
 | [Vercel AI SDK](https://github.com/vercel/ai)            | Apache-2.0    | Streaming IA (prévu) |
 
+## Image Docker redistribuée
+
+- **SILO** ([pgsty/silo](https://github.com/pgsty/silo), fork de MinIO) :
+  AGPL-3.0. Image copiée sans modification sur
+  `ghcr.io/association-dataring/louis-minio` ; le tag de l'image correspond au
+  tag des sources.
+
 ## Polices
 
 - **Geist Sans / Geist Mono** (Vercel) — SIL Open Font License 1.1
