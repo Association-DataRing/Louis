@@ -7,6 +7,20 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-23 : stockage de production, MinIO remplacé par SILO
+
+- L'image `minio/minio` n'est plus téléchargeable : l'installeur et
+  `docker-compose.prod.yml` échouaient. Le service `minio` utilise désormais
+  SILO, un fork maintenu de MinIO, copié sur notre GHCR. Les documents déjà
+  stockés restent lisibles, sans migration. Même image en développement.
+- **Endpoint OpenAI-compatible** : le badge « UE » affiché d'office est remplacé
+  par « Local » ou « À vérifier » selon l'URL, et le modèle par défaut est lu
+  sur l'endpoint au lieu de `gpt-3.5-turbo`.
+- **DeepSeek** : les outils sont retirés au dernier pas du chat, pour éviter
+  qu'un appel d'outil s'affiche en texte brut.
+- `.env.example` : retrait des clés de providers et de connecteurs, que
+  l'application n'a jamais lues.
+
 ### 2026-06-16 — PDF → Markdown comme représentation canonique
 
 - **Tout PDF devient du Markdown structuré**, qui se substitue au texte brut

@@ -65,25 +65,8 @@ Toutes les limites s'appliquent **par utilisateur authentifié** sauf
 | `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads document / heure / user |
 | `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP |
 
-## Providers IA (fallback global, optionnel)
+## Providers IA et connecteurs juridiques
 
-Ces variables servent uniquement de **fallback** si aucun user n'a configuré
-de clé via l'UI. Louis privilégie toujours la configuration par-user
-(Settings → Providers).
-
-| Variable | Description |
-|---|---|
-| `MISTRAL_API_KEY` | https://console.mistral.ai/ |
-| `SCALEWAY_API_KEY` + `SCALEWAY_PROJECT_ID` | https://console.scaleway.com/ |
-| `OVH_AI_ENDPOINTS_API_KEY` | https://endpoints.ai.cloud.ovh.net/ |
-| `ALBERT_API_KEY` | https://albert.api.etalab.gouv.fr/ |
-| `ANTHROPIC_API_KEY` | https://console.anthropic.com/ |
-| `OPENAI_API_KEY` | https://platform.openai.com/ |
-| `OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_API_KEY` | Endpoint générique (Ollama, vLLM, llama.cpp) |
-
-## Connecteurs juridiques (fallback global, optionnel)
-
-| Variable | Description |
-|---|---|
-| `PISTE_CLIENT_ID` + `PISTE_CLIENT_SECRET` | https://piste.gouv.fr/ — passerelle commune Légifrance / Judilibre / JADE / INPI / BODACC |
-| `PAPPERS_API_KEY` | https://www.pappers.fr/api |
+Aucune variable : les clés (Mistral, Anthropic, PISTE, Pappers…) se saisissent
+par utilisateur dans **Paramètres > Providers** et **Paramètres >
+Connecteurs**, où elles sont chiffrées en base.
