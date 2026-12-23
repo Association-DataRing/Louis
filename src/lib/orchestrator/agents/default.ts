@@ -134,10 +134,16 @@ export async function runDefaultAgent(
   );
   let merged: ToolSet = { ...connectorTools, ...mcpTools };
   if (hideDocumentaryRag) merged = omitDocumentaryRagTools(merged);
-  let tools: ToolSet = withApprovalGates(
-    instrumentTools(filterTools(merged, def.toolAllowlist), ctx.userId),
-    ctx.requestToolApproval
-  );
+  // Même contrat que base.ts : allowlist vide = AUCUN outil (filterTools
+  // seul traiterait [] comme « pas de restriction »).
+  const noTools =
+    Array.isArray(def.toolAllowlist) && def.toolAllowlist.length === 0;
+  let tools: ToolSet = noTools
+    ? {}
+    : withApprovalGates(
+        instrumentTools(filterTools(merged, def.toolAllowlist), ctx.userId),
+        ctx.requestToolApproval
+      );
   // Outils injectés par l'orchestrateur (mode maestro avec terminal
   // default-chat) — même contrat que runAgentStream (base.ts).
   if (ctx.extraTools) {
