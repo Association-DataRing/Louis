@@ -86,8 +86,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import {
-  PROVIDER_CATALOG,
   SOVEREIGNTY_LABEL,
+  sovereigntyOf,
   type ProviderType,
 } from "@/lib/providers/catalog";
 import { MODEL_CATALOG, DEFAULT_MODEL } from "@/lib/providers/models";
@@ -107,6 +107,7 @@ type KeyOption = {
   label: string;
   type: ProviderType;
   isDefault: boolean;
+  baseUrl?: string | null;
 };
 
 type DocumentOption = {
@@ -677,14 +678,15 @@ function ToolPart({
     }
   }
 
-  // search_documents → rendu spécial avec sources cliquables
-  if (
-    name === "search_documents" &&
-    !isPending &&
-    Array.isArray(output) &&
-    output.length > 0
-  ) {
-    const hits = output as SearchDocumentsHit[];
+  // search_documents → rendu spécial avec sources cliquables. Le tool
+  // renvoie l'enveloppe { ok, data: hits[] } : sans décodage, le rendu riche
+  // était silencieusement ignoré (pastille générique, aucune source).
+  const docHits =
+    name === "search_documents" && !isPending
+      ? unwrapToolResult<SearchDocumentsHit[]>(output)
+      : null;
+  if (Array.isArray(docHits) && docHits.length > 0) {
+    const hits = docHits;
     return (
       <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs flex flex-col gap-1.5 max-w-[85%]">
         <div className="flex items-center gap-2 text-muted-foreground">
@@ -1555,7 +1557,11 @@ export function ChatShell({
   const initialType =
     providerKeys.find((k) => k.id === initialProviderKeyId)?.type ?? "mistral";
   const [modelId, setModelId] = useState<string>(
-    initialModelId ?? DEFAULT_MODEL[initialType]
+    // Sans modèle connu, chaîne vide : le serveur interroge l'endpoint.
+    initialModelId ??
+      DEFAULT_MODEL[initialType] ??
+      enabledModels?.find((m) => m.providerType === initialType)?.modelId ??
+      ""
   );
   const [conversationId, setConversationId] = useState<string | null>(
     initialConversationId
@@ -1714,7 +1720,7 @@ export function ChatShell({
 
   const selectedKey = providerKeys.find((k) => k.id === providerKeyId);
   const selectedType: ProviderType = selectedKey?.type ?? "mistral";
-  const selectedMeta = PROVIDER_CATALOG[selectedType];
+  const selectedSovereignty = sovereigntyOf(selectedType, selectedKey?.baseUrl);
 
   // Tous les modèles activés par l'utilisateur, à travers TOUS les
   // providers connectés. Le sélecteur unifié les présente avec le
@@ -2826,6 +2832,13 @@ export function ChatShell({
                 activeProviderTypes={
                   new Set(providerKeys.map((k) => k.type))
                 }
+                sovereigntyFor={(type) =>
+                  sovereigntyOf(
+                    type,
+                    providerKeys.find((k) => k.id === findKeyForModel(type))
+                      ?.baseUrl
+                  )
+                }
                 disabled={isBusy}
               />
 
@@ -2890,16 +2903,16 @@ export function ChatShell({
 
               <Badge
                 variant={
-                  selectedMeta.sovereignty === "fr"
+                  selectedSovereignty === "fr"
                     ? "default"
-                    : selectedMeta.sovereignty === "eu"
+                    : selectedSovereignty === "eu"
                       ? "secondary"
                       : "outline"
                 }
                 className="text-[10px]"
                 title={t("usage.sovereigntyTitle")}
               >
-                {SOVEREIGNTY_LABEL[selectedMeta.sovereignty]}
+                {SOVEREIGNTY_LABEL[selectedSovereignty]}
               </Badge>
 
               <div className="ml-auto">

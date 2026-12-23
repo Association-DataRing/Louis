@@ -6,6 +6,8 @@ import { IconArrowLeft } from "@tabler/icons-react";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { documents, providerKeys } from "@/db/schema";
+import type { ProviderType } from "@/lib/providers/catalog";
+import { listEnabledModels } from "../../settings/models/actions";
 import { NewReviewForm } from "./new-review-form";
 
 export default async function NewReviewPage() {
@@ -14,7 +16,7 @@ export default async function NewReviewPage() {
   const userId = session.user.id;
   const t = await getTranslations("tabularReviews");
 
-  const [activeKeys, docList] = await Promise.all([
+  const [activeKeys, enabledRows, docList] = await Promise.all([
     db
       .select({
         id: providerKeys.id,
@@ -29,6 +31,7 @@ export default async function NewReviewPage() {
         )
       )
       .orderBy(desc(providerKeys.isDefault), desc(providerKeys.createdAt)),
+    listEnabledModels(userId),
     db
       .select({
         id: documents.id,
@@ -93,7 +96,16 @@ export default async function NewReviewPage() {
         </p>
       </header>
 
-      <NewReviewForm providerKeys={activeKeys} documents={docList} />
+      <NewReviewForm
+        providerKeys={activeKeys}
+        enabledModels={enabledRows.map((r) => ({
+          providerType: r.providerType as ProviderType,
+          id: r.modelId,
+          label: r.label ?? r.modelId,
+          hint: r.hint ?? undefined,
+        }))}
+        documents={docList}
+      />
     </main>
   );
 }

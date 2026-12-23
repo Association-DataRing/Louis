@@ -50,7 +50,9 @@ export function ReviewGrid({ columns, rows, reviewId }: Props) {
               <tr>
                 <th
                   scope="col"
-                  className="text-left font-medium px-4 py-2.5 border-b border-border sticky left-0 bg-muted/40 min-w-[200px]"
+                  // Sticky : fond OPAQUE obligatoire (bg-muted/40 laissait voir les
+                  // en-têtes qui défilent dessous). Teinte identique au thead.
+                  className="text-left font-medium px-4 py-2.5 border-b border-r border-border sticky left-0 z-10 min-w-[200px] bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-2.5 after:bg-linear-to-r after:from-black/10 after:to-transparent"
                 >
                   {t("grid.colDocument")}
                 </th>
@@ -198,9 +200,11 @@ function RowItem({ row, columns }: { row: Row; columns: ReviewColumn[] }) {
     <tr className="border-b border-border last:border-0 hover:bg-accent/20">
       <th
         scope="row"
-        className="font-normal text-left px-4 py-2.5 truncate max-w-xs sticky left-0 bg-card"
+        // Pas de `truncate` (overflow hidden) sur la cellule : ça clippe
+        // l'ombre `after:` du bord droit. Le truncate est sur le span.
+        className="font-normal text-left px-4 py-2.5 max-w-xs sticky left-0 z-10 bg-card border-r border-border after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-2.5 after:bg-linear-to-r after:from-black/10 after:to-transparent"
       >
-        {row.filename}
+        <span className="block truncate">{row.filename}</span>
       </th>
       <td className="px-3 py-2.5 text-center">
         <StatusBadge status={row.status} error={row.error} />

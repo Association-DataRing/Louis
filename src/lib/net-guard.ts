@@ -33,6 +33,25 @@ const ALWAYS_BLOCKED_HOSTS = new Set([
   "metadata.google.internal",
 ]);
 
+/**
+ * Hôte sous une forme unique, pour qu'une même adresse ne passe pas la garde
+ * sous une autre écriture : sans crochets ni point final, et avec l'IPv4
+ * extraite des IPv6 qui l'encapsulent (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::).
+ * `URL` a déjà normalisé les formes décimales, octales et hexadécimales.
+ */
+function canonicalHost(url: URL): string {
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+  const v4 = host.match(
+    /^(?:::(?:ffff:(?:0:)?)?|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/
+  );
+  if (!v4) return host;
+  const [hi, lo] = [parseInt(v4[1], 16), parseInt(v4[2], 16)];
+  return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
+}
+
 /** 169.254.0.0/16 — link-local IPv4, inclut l'endpoint de métadonnées cloud. */
 function isLinkLocalV4(host: string): boolean {
   return /^169\.254\.\d{1,3}\.\d{1,3}$/.test(host);
@@ -56,6 +75,23 @@ function isPrivateV4(host: string): boolean {
 /** fc00::/7 — Unique Local Addresses IPv6. */
 function isUlaV6(host: string): boolean {
   return /^f[cd][0-9a-f]{2}:/i.test(host);
+}
+
+/**
+ * Vrai si l'URL vise la machine ou le réseau local : loopback, plages privées,
+ * nom court (service Docker) ou suffixe réservé au réseau interne.
+ */
+export function isLocalUrl(raw: string): boolean {
+  let host: string;
+  try {
+    host = canonicalHost(new URL(raw));
+  } catch {
+    return false;
+  }
+  if (host.includes(":")) return host === "::1" || isUlaV6(host);
+  // IPv4 complète exigée : « 10.exemple.com » est un nom public.
+  if (/^\d+(\.\d+){3}$/.test(host)) return isPrivateV4(host);
+  return !host.includes(".") || /\.(localhost|local|lan|internal)$/.test(host);
 }
 
 function isStrict(): boolean {
@@ -82,9 +118,7 @@ export function assertSafeUrl(raw: string): URL {
   }
 
   const host = url.hostname.toLowerCase();
-  // url.hostname garde les crochets pour l'IPv6 (« [fe80::1] ») — on les retire
-  // pour comparer l'adresse littérale.
-  const bare = host.replace(/^\[/, "").replace(/\]$/, "");
+  const bare = canonicalHost(url);
 
   if (
     ALWAYS_BLOCKED_HOSTS.has(bare) ||
@@ -96,7 +130,13 @@ export function assertSafeUrl(raw: string): URL {
     );
   }
 
-  if (isStrict() && (bare === "localhost" || isPrivateV4(bare) || isUlaV6(bare))) {
+  if (
+    isStrict() &&
+    (/(^|\.)localhost$/.test(bare) ||
+      bare === "::1" ||
+      isPrivateV4(bare) ||
+      isUlaV6(bare))
+  ) {
     throw new SsrfError(
       `Hôte privé interdit (${host}) — bloqué par LOUIS_SSRF_STRICT.`
     );

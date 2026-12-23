@@ -3,6 +3,7 @@ import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { AGENT_DEFAULTS, runAgentStream, runDefaultAgent } from "./agents";
 import { withRetry } from "./retry";
+import { EFFECTFUL_TOOLS } from "./verify";
 import {
   DEFAULT_ITERATIVE_ROUNDS,
   MAX_COUNCIL_ROUNDS,
@@ -40,6 +41,9 @@ export function defaultAgentFactory(def: AgentDefinition): Agent {
   };
 }
 
+/** Outils conservés par un synthétiseur : production du livrable seulement. */
+export const SYNTHESIZER_TOOLS: string[] = [...EFFECTFUL_TOOLS];
+
 const PREVIEW_LIMIT = 240;
 
 function preview(text: string): string {
@@ -72,6 +76,19 @@ export class Orchestrator {
         `Pipeline "${pipeline.slug}" sans agents — impossible à exécuter.`
       );
     }
+  }
+
+  /**
+   * Un synthétiseur ne fait AUCUNE recherche de son côté : il tranche et
+   * rédige à partir de la matière produite par les autres agents. Il garde
+   * uniquement les outils de PRODUCTION du livrable (generate_document,
+   * edit_document : cf. EFFECTFUL_TOOLS), jamais Légifrance, Pappers, la
+   * recherche documentaire ni les MCP. Les outils injectés par
+   * l'orchestrateur (`ctx.extraTools`, mode maestro) ne passent pas par
+   * l'allowlist et restent disponibles.
+   */
+  private asSynthesizer(def: AgentDefinition): AgentDefinition {
+    return { ...def, toolAllowlist: SYNTHESIZER_TOOLS };
   }
 
   async run(args: OrchestratorRunArgs): Promise<void> {
@@ -110,7 +127,11 @@ export class Orchestrator {
           // Le terminal stream — pas de retry sur le stream lui-même
           // (déjà 3 retries par défaut côté AI SDK). On limite les
           // wrappers pour préserver le streaming UX.
-          const agent = factory(def);
+          // Un Maestro en bout de chaîne synthétise le travail des agents
+          // précédents : pas d'outils. Un terminal d'un autre rôle (rédacteur
+          // avec generate_document, chat mono-agent) garde les siens.
+          const isSynth = def.role === "orchestrator" && i > 0;
+          const agent = factory(isSynth ? this.asSynthesizer(def) : def);
           const result = await agent.run({
             ...ctx,
             pipelineRunId,
@@ -317,7 +338,7 @@ export class Orchestrator {
     });
 
     try {
-      const agent = factory(synthesizer);
+      const agent = factory(this.asSynthesizer(synthesizer));
       const result = await agent.run({
         ...ctx,
         pipelineRunId,
@@ -352,7 +373,7 @@ export class Orchestrator {
     const tourMsg =
       round === 1
         ? "C'est le PREMIER TOUR du conseil. Donne ta position initiale sur la question, argumentée et sourcée. Tu n'as pas encore vu les positions des autres membres."
-        : `C'est le TOUR ${round} sur ${totalRounds} du conseil. Tu peux voir les positions des autres membres du tour précédent dans le contexte. RÉAGIS-Y : confirme, nuance, contredis, complète. Cite explicitement les positions des autres quand tu les commentes (« Membre X soutient que… or je pense que… »). Reste précis et sourcé.`;
+        : `C'est le TOUR ${round} sur ${totalRounds} du conseil. Les positions de TOUS les membres au(x) tour(s) précédent(s), y compris la tienne, sont dans le contexte. Ce tour sert à te REMETTRE EN QUESTION, pas à recommencer : ne refais pas ta recherche de zéro et ne réécris pas ton exposé. Produis uniquement ta position révisée, structurée en trois parties : (1) ce que tu MAINTIENS et pourquoi les objections ne tiennent pas, (2) ce que tu CONCÈDES aux autres membres, en les citant (« X soutient que… »), (3) ce que tu CONTESTES chez les autres, avec l'argument précis. N'utilise un outil que pour vérifier un point contesté, jamais pour une nouvelle recherche générale. Reste sourcé et court.`;
     return base ? `${base}\n\n${tourMsg}` : tourMsg;
   }
 
@@ -361,7 +382,7 @@ export class Orchestrator {
     rounds: number,
     debaterCount: number
   ): string {
-    const msg = `Le conseil de ${debaterCount} membres a délibéré sur ${rounds} tour(s). Lis attentivement TOUTES les positions exprimées (incluant les contradictions et révisions au fil des tours). En tant que synthétiseur, ton rôle est de produire la décision finale qui sera servie à l'utilisateur :\n\n1. Identifie les points de CONSENSUS clairs et expose-les en premier.\n2. Identifie les points de DÉSACCORD significatifs et explique-les honnêtement (« Sur ce point, deux écoles s'affrontent… »).\n3. Tranche quand tu peux : prends position en t'appuyant sur l'argumentation la plus solide.\n4. Quand tu ne peux pas trancher, dis-le et précise quelles informations manquent.\n\nNe recopie pas les positions verbatim — synthétise.`;
+    const msg = `Le conseil de ${debaterCount} membres a délibéré sur ${rounds} tour(s). Tu n'as AUCUN outil de recherche : tu ne fais aucune recherche de ton côté et tu ne cites aucune référence qui n'a pas été apportée par un membre. Ta matière, ce sont les positions du DERNIER tour (les positions finales, révisées) ; les tours précédents ne servent qu'à comprendre ce qui a changé et pourquoi. Produis la décision finale servie à l'utilisateur :\n\n1. Identifie les points de CONSENSUS clairs et expose-les en premier.\n2. Identifie les points de DÉSACCORD qui subsistent au dernier tour et explique-les honnêtement (« Sur ce point, deux écoles s'affrontent… »).\n3. Tranche : prends position en t'appuyant sur l'argumentation la plus solide, et dis qui tu suis et pourquoi.\n4. Quand tu ne peux pas trancher, dis-le et précise quelles informations manquent.\n\nNe recopie pas les positions verbatim : synthétise.`;
     return base ? `${base}\n\n${msg}` : msg;
   }
 
@@ -493,7 +514,7 @@ export class Orchestrator {
       position: agents.length - 1,
     });
     try {
-      const agent = factory(synthesizer);
+      const agent = factory(this.asSynthesizer(synthesizer));
       const result = await agent.run({
         ...ctx,
         pipelineRunId,
@@ -679,7 +700,9 @@ export class Orchestrator {
     });
 
     try {
-      const agent = factory(maestro);
+      // Le Maestro route et synthétise ; la recherche, c'est l'équipe
+      // (extraTools). Sans ses propres outils, il est obligé de déléguer.
+      const agent = factory(this.asSynthesizer(maestro));
       const result = await agent.run({
         ...ctx,
         pipelineRunId,
@@ -716,7 +739,7 @@ export class Orchestrator {
     const roster = team
       .map((t) => `- \`${t.name}\` — ${t.def.label} (rôle : ${t.def.role})`)
       .join("\n");
-    const msg = `Tu es le MAESTRO ROUTEUR de cette équipe. Tu disposes d'agents spécialisés appelables comme outils :\n\n${roster}\n\nDiscipline de routage :\n1. Analyse la demande et décide quels agents consulter — tous ne sont pas toujours utiles.\n2. Délègue avec une consigne PRÉCISE et autonome (l'agent voit la conversation, pas tes intentions).\n3. Tu peux rappeler un agent pour creuser ou vérifier, et consulter plusieurs agents avant de conclure.\n4. Si la demande est simple, réponds directement sans déléguer — ne consomme pas l'équipe pour rien.\n5. Une fois ta matière réunie, produis TOI-MÊME la réponse finale à l'utilisateur en t'appuyant sur les sorties de l'équipe : synthétique, sourcée, fidèle à leur travail.`;
+    const msg = `Tu es le MAESTRO ROUTEUR de cette équipe. Tu disposes d'agents spécialisés appelables comme outils :\n\n${roster}\n\nDiscipline de routage :\n1. Analyse la demande et décide quels agents consulter : tous ne sont pas toujours utiles.\n2. Délègue avec une consigne PRÉCISE et autonome (l'agent voit la conversation, pas tes intentions).\n3. Tu peux rappeler un agent pour creuser ou vérifier, et consulter plusieurs agents avant de conclure.\n4. Si la demande est simple et ne demande aucune recherche, réponds directement sans déléguer. Tu n'as toi-même AUCUN outil de recherche : toute recherche (textes, jurisprudence, documents du dossier) passe par un agent de l'équipe.\n5. Une fois ta matière réunie, produis TOI-MÊME la réponse finale à l'utilisateur en t'appuyant sur les sorties de l'équipe : synthétique, sourcée, fidèle à leur travail.`;
     return base ? `${base}\n\n${msg}` : msg;
   }
 
@@ -837,11 +860,15 @@ export class Orchestrator {
     });
 
     try {
-      const agent = factory(synthesizer);
+      const agent = factory(this.asSynthesizer(synthesizer));
       const result = await agent.run({
         ...ctx,
         pipelineRunId,
         priorOutputs,
+        systemPromptExtras: this.parallelSynthesisInstructions(
+          ctx.systemPromptExtras,
+          priorOutputs.length
+        ),
       });
       await this.streamFinal({
         args,
@@ -856,6 +883,14 @@ export class Orchestrator {
       // plutôt qu'une erreur vide.
       this.streamStaticText(writer, this.buildSynthesisFallback(priorOutputs));
     }
+  }
+
+  private parallelSynthesisInstructions(
+    base: string | undefined,
+    workerCount: number
+  ): string {
+    const msg = `${workerCount} expert(s) ont analysé la demande en parallèle, chacun sous son angle, sans se voir. Leurs analyses te sont fournies en référence. Tu n'as AUCUN outil de recherche : tu ne fais aucune recherche de ton côté et tu ne cites aucune référence qui n'a pas été apportée par un expert. Produis la réponse finale : (1) ce que les angles ont en commun, (2) là où ils se contredisent ou se recoupent, en le disant explicitement, (3) une conclusion consolidée et priorisée. Ne recopie pas les analyses verbatim : synthétise.`;
+    return base ? `${base}\n\n${msg}` : msg;
   }
 
   // ─── HELPERS ───────────────────────────────────────────────────────────

@@ -24,10 +24,16 @@ const projectRequire = createRequire(
 );
 
 function resolveWorkerPath(): string {
-  const reactPdfPkg = projectRequire.resolve("react-pdf/package.json");
-  return projectRequire.resolve("pdfjs-dist/build/pdf.worker.min.mjs", {
-    paths: [reactPdfPkg],
-  });
+  const worker = "pdfjs-dist/build/pdf.worker.min.mjs";
+  try {
+    const reactPdfPkg = projectRequire.resolve("react-pdf/package.json");
+    return projectRequire.resolve(worker, { paths: [reactPdfPkg] });
+  } catch {
+    // Build standalone : react-pdf est bundlé côté client et absent de
+    // node_modules serveur ; pdfjs-dist, lui, est tracé (next.config).
+    // Une seule version installée → la résolution directe est la bonne.
+    return projectRequire.resolve(worker);
+  }
 }
 
 export async function GET() {

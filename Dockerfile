@@ -86,7 +86,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
 # Health probe interne (utilisée par compose / k8s si pas de probe HTTP externe)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:${PORT}/api/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:${PORT}/api/health || exit 1
 
 USER nextjs
 EXPOSE 3000

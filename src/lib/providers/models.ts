@@ -50,7 +50,6 @@ export const MODEL_CATALOG: Record<ProviderType, ModelOption[]> = {
     { id: "o3-mini", label: "o3-mini", hint: "Raisonnement" },
   ],
   openai_compatible: [
-    { id: "gpt-3.5-turbo", label: "gpt-3.5-turbo (par défaut)" },
     { id: "llama3.1:8b", label: "Llama 3.1 8B (Ollama)" },
     { id: "mistral-small", label: "mistral-small (Ollama)" },
   ],
@@ -100,15 +99,16 @@ export const MODEL_CATALOG: Record<ProviderType, ModelOption[]> = {
 /**
  * Default model identifier used when a user has not picked one explicitly.
  * Picked to favor low-cost / French / chat-capable models so users can try
- * Louis without surprise bills.
+ * Louis without surprise bills. `null`: only the endpoint knows its models,
+ * see `resolveDefaultModel`.
  */
-export const DEFAULT_MODEL: Record<ProviderType, string> = {
+export const DEFAULT_MODEL: Record<ProviderType, string | null> = {
   mistral: "mistral-small-latest",
   scaleway: "mistral-small-3-instruct-2503",
   ovh: "Meta-Llama-3_1-8B-Instruct",
   albert: "AgentPublic/llama3-instruct-8b",
   anthropic: "claude-sonnet-4-7",
   openai: "gpt-4o-mini",
-  openai_compatible: "gpt-3.5-turbo",
+  openai_compatible: null,
   openrouter: "anthropic/claude-sonnet-4.5",
 };

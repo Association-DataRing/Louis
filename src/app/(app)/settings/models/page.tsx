@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import {
   IconBooks,
   IconCircleCheck,
@@ -10,7 +10,12 @@ import { getTranslations } from "next-intl/server";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { providerKeys } from "@/db/schema";
-import { PROVIDER_CATALOG, type ProviderType } from "@/lib/providers/catalog";
+import {
+  PROVIDER_CATALOG,
+  SOVEREIGNTY_LABEL,
+  sovereigntyOf,
+  type ProviderType,
+} from "@/lib/providers/catalog";
 import { Button } from "@/components/ui/button";
 import { listEnabledModels } from "./actions";
 import { RemoveModelButton } from "./model-toggle";
@@ -25,9 +30,14 @@ export default async function MyModelsPage() {
   const [enabled, keys] = await Promise.all([
     listEnabledModels(userId),
     db
-      .select({ type: providerKeys.type, isActive: providerKeys.isActive })
+      .select({
+        type: providerKeys.type,
+        isActive: providerKeys.isActive,
+        baseUrl: providerKeys.baseUrl,
+      })
       .from(providerKeys)
-      .where(eq(providerKeys.userId, userId)),
+      .where(eq(providerKeys.userId, userId))
+      .orderBy(desc(providerKeys.isDefault), desc(providerKeys.createdAt)),
   ]);
 
   const activeTypes = new Set<ProviderType>(
@@ -110,7 +120,15 @@ export default async function MyModelsPage() {
                       {meta.label}
                     </h2>
                     <span className="text-[10px] uppercase tracking-wider text-foreground/70 border border-border rounded-full px-1.5 py-0.5">
-                      {meta.sovereignty.toUpperCase()}
+                      {
+                        SOVEREIGNTY_LABEL[
+                          sovereigntyOf(
+                            type,
+                            keys.find((k) => k.isActive && k.type === type)
+                              ?.baseUrl
+                          )
+                        ]
+                      }
                     </span>
                   </div>
                   <span className="text-xs text-muted-foreground">

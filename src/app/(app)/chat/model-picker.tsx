@@ -13,6 +13,7 @@ import {
   PROVIDER_CATALOG,
   SOVEREIGNTY_LABEL,
   type ProviderType,
+  type SovereigntyTier,
 } from "@/lib/providers/catalog";
 
 export type ModelEntry = {
@@ -29,6 +30,8 @@ type Props = {
   models: ModelEntry[];
   /** Types de providers qui ont au moins une clé active chez l'utilisateur. */
   activeProviderTypes: Set<ProviderType>;
+  /** Souveraineté de la clé qui servira les modèles de ce type. */
+  sovereigntyFor: (type: ProviderType) => SovereigntyTier;
   disabled?: boolean;
 };
 
@@ -43,6 +46,7 @@ export function ModelPicker({
   onChange,
   models,
   activeProviderTypes,
+  sovereigntyFor,
   disabled = false,
 }: Props) {
   const t = useTranslations("chat");
@@ -83,12 +87,12 @@ export function ModelPicker({
         className="inline-flex items-center gap-2 h-8 rounded-full border border-border/60 bg-background/60 hover:bg-accent px-3 text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-w-[320px]"
         aria-label={t("modelPicker.aria")}
       >
-        {selectedMeta && (
+        {selected && (
           <span
             className="inline-flex items-center text-[10px] uppercase tracking-wider text-foreground/70 font-medium shrink-0"
             aria-hidden
           >
-            {SOVEREIGNTY_LABEL[selectedMeta.sovereignty]}
+            {SOVEREIGNTY_LABEL[sovereigntyFor(selected.providerType)]}
           </span>
         )}
         <span className="truncate font-medium">
@@ -124,7 +128,7 @@ export function ModelPicker({
                   className="text-[10px] uppercase tracking-wider text-foreground/70 font-medium"
                   aria-hidden
                 >
-                  {SOVEREIGNTY_LABEL[g.meta.sovereignty]}
+                  {SOVEREIGNTY_LABEL[sovereigntyFor(g.providerType)]}
                 </span>
               </div>
               {g.entries.map((m) => {

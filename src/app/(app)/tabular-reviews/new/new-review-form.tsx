@@ -20,10 +20,11 @@ import {
   PROVIDER_CATALOG,
   type ProviderType,
 } from "@/lib/providers/catalog";
-import { MODEL_CATALOG, DEFAULT_MODEL } from "@/lib/providers/models";
+import { MODEL_CATALOG, type ModelOption } from "@/lib/providers/models";
 import { createTabularReview } from "../actions";
 
 type KeyOption = { id: string; label: string; type: ProviderType };
+type EnabledModel = { providerType: ProviderType } & ModelOption;
 type DocOption = { id: string; filename: string };
 
 type Column = { id: string; label: string; prompt: string };
@@ -45,17 +46,27 @@ const DEFAULT_COLUMNS: Column[] = [
 
 export function NewReviewForm({
   providerKeys,
+  enabledModels,
   documents,
 }: {
   providerKeys: KeyOption[];
+  enabledModels: EnabledModel[];
   documents: DocOption[];
 }) {
   const router = useRouter();
   const t = useTranslations("tabularReviews");
+  // Même source que le picker du chat : les modèles activés dans
+  // /settings/models. Repli sur le catalogue statique si aucun n'est activé
+  // pour ce provider.
+  function optionsFor(type: ProviderType): ModelOption[] {
+    const enabled = enabledModels.filter((m) => m.providerType === type);
+    return enabled.length > 0 ? enabled : MODEL_CATALOG[type];
+  }
   const [name, setName] = useState("");
   const [providerKeyId, setProviderKeyId] = useState(providerKeys[0].id);
-  const initialType = providerKeys[0].type;
-  const [modelId, setModelId] = useState(DEFAULT_MODEL[initialType]);
+  const [modelId, setModelId] = useState(
+    optionsFor(providerKeys[0].type)[0]?.id ?? ""
+  );
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +75,7 @@ export function NewReviewForm({
   function changeProvider(nextId: string) {
     setProviderKeyId(nextId);
     const next = providerKeys.find((k) => k.id === nextId);
-    if (next) setModelId(DEFAULT_MODEL[next.type]);
+    if (next) setModelId(optionsFor(next.type)[0]?.id ?? "");
   }
 
   function updateColumn(i: number, patch: Partial<Column>) {
@@ -126,7 +137,7 @@ export function NewReviewForm({
 
   const selectedType =
     providerKeys.find((k) => k.id === providerKeyId)?.type ?? "mistral";
-  const modelOptions = MODEL_CATALOG[selectedType];
+  const modelOptions = optionsFor(selectedType);
 
   return (
     <div className="space-y-8">

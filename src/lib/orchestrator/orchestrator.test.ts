@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Orchestrator, type OrchestratorWriter } from "./orchestrator";
+import { Orchestrator, SYNTHESIZER_TOOLS, type OrchestratorWriter } from "./orchestrator";
 import type {
   Agent,
   AgentContext,
@@ -368,6 +368,33 @@ describe("Orchestrator: mode council", () => {
     expect(startEvents[startEvents.length - 1].agentId).toBe("synth");
   });
 
+  it("le synthétiseur n'a aucun outil, les débatteurs gardent les leurs", async () => {
+    const pipeline: PipelineConfig = {
+      slug: "council-tools",
+      name: "Council",
+      mode: "council",
+      rounds: 1,
+      agents: [
+        { ...makeAgentDef("d1", "default-chat", "Débateur"), toolAllowlist: ["legifrance_search"] },
+        // Maestro configuré avec tous les outils (null) : ignoré en council.
+        { ...makeAgentDef("synth", "orchestrator", "Maestro"), toolAllowlist: null },
+      ],
+    };
+    const seen: Record<string, string[] | null | undefined> = {};
+    const orchestrator = new Orchestrator(pipeline);
+    const { writer } = makeWriter();
+    await orchestrator.run({
+      ctx: makeCtx(),
+      writer,
+      agentFactory: (def) => {
+        seen[def.id] = def.toolAllowlist;
+        return new FakeAgent(def, `${def.id}-out`);
+      },
+    });
+    expect(seen.d1).toEqual(["legifrance_search"]);
+    expect(seen.synth).toEqual(SYNTHESIZER_TOOLS);
+  });
+
   it("H10 : si le synthétiseur échoue, sert les positions brutes (sans throw)", async () => {
     const pipeline: PipelineConfig = {
       slug: "council-fallback",
@@ -511,6 +538,72 @@ describe("Orchestrator: mode parallel", () => {
     // Le synthétiseur est toujours dernier.
     const finishes = events.filter((e) => e.type === "agent_finish");
     expect(finishes[finishes.length - 1].agentId).toBe("synth");
+  });
+});
+
+describe("Orchestrator: le synthétiseur n'a que les outils de production", () => {
+  async function seenAllowlists(pipeline: PipelineConfig) {
+    const seen: Record<string, string[] | null | undefined> = {};
+    const { writer } = makeWriter();
+    await new Orchestrator(pipeline).run({
+      ctx: makeCtx(),
+      writer,
+      agentFactory: (def) => {
+        seen[def.id] = def.toolAllowlist;
+        return new FakeAgent(def, `${def.id}-out`);
+      },
+    });
+    return seen;
+  }
+  const worker = (id: string) => ({
+    ...makeAgentDef(id, "default-chat", id),
+    toolAllowlist: ["legifrance_search"],
+  });
+  const maestro = { ...makeAgentDef("m", "orchestrator", "Maestro"), toolAllowlist: null };
+
+  it("parallel : les experts gardent leurs outils, le synthétiseur non", async () => {
+    const seen = await seenAllowlists({
+      slug: "p", name: "p", mode: "parallel",
+      agents: [worker("w1"), worker("w2"), maestro],
+    });
+    expect(seen.w1).toEqual(["legifrance_search"]);
+    expect(seen.m).toEqual(SYNTHESIZER_TOOLS);
+  });
+
+  it("iterative : le chercheur garde ses outils, le synthétiseur non", async () => {
+    const seen = await seenAllowlists({
+      slug: "i", name: "i", mode: "iterative", rounds: 2,
+      agents: [worker("r"), maestro],
+    });
+    expect(seen.r).toEqual(["legifrance_search"]);
+    expect(seen.m).toEqual(SYNTHESIZER_TOOLS);
+  });
+
+  it("sequential : Maestro terminal sans outils, rédacteur terminal conservé", async () => {
+    const seq = await seenAllowlists({
+      slug: "s", name: "s", mode: "sequential",
+      agents: [worker("a"), maestro],
+    });
+    expect(seq.a).toEqual(["legifrance_search"]);
+    expect(seq.m).toEqual(SYNTHESIZER_TOOLS);
+
+    const drafting = {
+      ...makeAgentDef("d", "drafting", "Rédacteur"),
+      toolAllowlist: ["generate_document"],
+    };
+    const draft = await seenAllowlists({
+      slug: "s2", name: "s2", mode: "sequential",
+      agents: [worker("a"), drafting],
+    });
+    expect(draft.d).toEqual(["generate_document"]);
+  });
+
+  it("sequential mono-agent : le chat simple garde tous ses outils", async () => {
+    const seen = await seenAllowlists({
+      slug: "s3", name: "s3", mode: "sequential",
+      agents: [{ ...makeAgentDef("solo", "orchestrator", "Solo"), toolAllowlist: null }],
+    });
+    expect(seen.solo).toBeNull();
   });
 });
 

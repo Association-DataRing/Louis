@@ -33,8 +33,10 @@ services:
       timeout: 5s
       retries: 10
 
+  # SILO : fork maintenu de MinIO (dont les images ne sont plus publiées),
+  # même version qu'en production (docker-compose.prod.yml).
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
     container_name: louis-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"

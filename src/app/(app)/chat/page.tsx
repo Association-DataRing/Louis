@@ -70,6 +70,7 @@ export default async function ChatPage({
       label: providerKeys.label,
       type: providerKeys.type,
       isDefault: providerKeys.isDefault,
+      baseUrl: providerKeys.baseUrl,
     })
     .from(providerKeys)
     .where(

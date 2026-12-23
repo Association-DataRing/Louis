@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -28,6 +28,18 @@ export function PdfView({ fileUrl, targetText }: Props) {
   const markRef = useRef<HTMLElement | null>(null);
 
   const needle = (targetText ?? "").trim();
+  // Un extrait RAG commence souvent au milieu d'une phrase : on essaie ses
+  // lignes dans l'ordre (la 2e est en général un paragraphe entier) plutôt
+  // que le seul début du chunk. Même logique que la vue DOCX.
+  const needleLines = useMemo(
+    () =>
+      needle
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length >= 8)
+        .slice(0, 6),
+    [needle]
+  );
 
   // Resize observer pour adapter la largeur de la page au panneau.
   useEffect(() => {
@@ -48,16 +60,20 @@ export function PdfView({ fileUrl, targetText }: Props) {
   // pour gérer la divergence NFC/NFD entre la sortie pdfjs et le texte LLM.
   const textRenderer = useCallback(
     ({ str }: { str: string }) => {
-      if (!needle) return str;
-      const range = findNormalizedAdaptive(str, needle);
-      if (!range) return str;
+      if (needleLines.length === 0) return escapeHtml(str);
+      let range: [number, number] | null = null;
+      for (const line of needleLines) {
+        range = findNormalizedAdaptive(str, line);
+        if (range) break;
+      }
+      if (!range) return escapeHtml(str);
       const [start, end] = range;
       const before = str.slice(0, start);
       const match = str.slice(start, end);
       const after = str.slice(end);
       return `${escapeHtml(before)}<mark class="louis-highlight">${escapeHtml(match)}</mark>${escapeHtml(after)}`;
     },
-    [needle]
+    [needleLines]
   );
 
   // Scroll auto à la première occurrence dès qu'elle est rendue.
