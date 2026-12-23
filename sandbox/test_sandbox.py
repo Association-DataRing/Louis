@@ -296,6 +296,10 @@ formula('ok_formules.xlsx', '=IF(\'Feuille (1)\'!A1>0,_xlfn.XLOOKUP(A1,B:B,C:C,"
 corps('fraction.docx', deb + b'<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f>' + mal + b'</m:f></m:oMath>' + fin)
 corps('enfant.docx', deb + txt(b'<z:a>PAGE </z:a>INCLUDEPICTURE "http://evil"') + fin)
 corps('lien_calcule.docx', deb + txt(b'HYPERLINK ') + deb + txt(b'QUOTE "x"') + fin + fin)
+M = b'http://schemas.openxmlformats.org/officeDocument/2006/math'
+corps('branche_math.docx', deb + b'<m:Choice xmlns:m="' + M + b'">' + txt(b'PAGE ') + b'</m:Choice>' + mal + fin)
+corps('branche_autre.docx', deb + b'<z:Fallback>' + txt(b'PAGE ') + b'</z:Fallback>' + mal + fin)
+corps('lien_simple.docx', deb + txt(b'HYPERLINK ') + b'<w:fldSimple w:instr="QUOTE x"/>' + fin)
 corps('ok_equation.docx', b'<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><m:t>sin(x)</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>')
 patch('ok_somme.xlsx', 'enfant.xlsx', 'xl/worksheets/sheet1.xml', b'SUM(B1:B2)', b'INCON<z:a xmlns:z="urn:z">SUM(</z:a>NUE(1)')
 formula('par_nom.xlsx', '=_xlfn.MAP(A1,_xleta.WEBSERVICE)'); formula('par_nom2.xlsx', '=IF(1,_xleta.SUM)')

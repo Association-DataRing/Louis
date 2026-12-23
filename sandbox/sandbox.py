@@ -202,7 +202,9 @@ FIELD_NAME = re.compile(r"[\s\"]*(=|[A-Za-z]+)")
 WORD = ("http://schemas.openxmlformats.org/wordprocessingml/2006/main ",
         "http://purl.oclc.org/ooxml/wordprocessingml/main ")
 # Zones que Word peut ignorer en entier : un champ doit y tenir tout entier.
-BRANCHES = {"Choice", "Fallback", "txbxContent"}
+COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006 "
+BRANCHES = {COMPATIBILITY + "Choice", COMPATIBILITY + "Fallback",
+            *(word + "txbxContent" for word in WORD)}
 SAFE_FIELDS = set("""
 = PAGE NUMPAGES SECTION SECTIONPAGES TOC TC TOA TA XE INDEX REF PAGEREF NOTEREF
 STYLEREF SEQ HYPERLINK DATE TIME CREATEDATE SAVEDATE PRINTDATE EDITTIME AUTHOR
@@ -276,7 +278,7 @@ def check_field(text, name):
     if not found or found[1].upper() not in SAFE_FIELDS:
         raise Refused(f"champ Word non autorisé : {text.strip()[:30]!r} ({name})")
     if found[1].upper() == "HYPERLINK":
-        if "\x00" in text:
+        if "\x00" in text or not text[found.end():].strip():
             raise Refused(f"lien dont l'adresse est calculée ({name})")
         for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', text[found.end():]):
             if not web_link(quoted or bare):
@@ -296,7 +298,7 @@ def check_xml(data, name, external=()):
     def in_field():
         """Un champ n'est lu que là où Word le lira aussi, sinon refus."""
         for tag in reversed(tags):
-            if tag.rsplit(" ", 1)[-1] in BRANCHES:
+            if tag in BRANCHES:
                 break
             if not tag.startswith(WORD) or tag.endswith((" del", " moveFrom")):
                 raise Refused(f"champ Word mal placé ({name})")
@@ -318,7 +320,7 @@ def check_xml(data, name, external=()):
                 raise Refused(f"champ Word mal placé ({name})")
         stack.append(local)
         tags.append(tag)
-        if local in BRANCHES:
+        if tag in BRANCHES:
             floors.append(len(fields))
 
         # Toutes les valeurs d'un même nom, quel que soit l'espace de noms : un
@@ -345,6 +347,9 @@ def check_xml(data, name, external=()):
         if not web_link(raw.get("href", "")):
             raise Refused(f"lien vers un fichier ou un partage réseau ({name})")
         if local == "fldSimple":
+            # Champ imbriqué dans l'instruction d'un autre, comme avec fldChar.
+            if fields and not fields[-1][1]:
+                fields[-1][0] += "\x00"
             for instruction in values("instr"):
                 check_field(instruction, name)
         if local == "fldChar":
@@ -380,8 +385,7 @@ def check_xml(data, name, external=()):
 
     def end(_tag):
         local = stack.pop()
-        tags.pop()
-        if local in BRANCHES and floors.pop() != len(fields):
+        if tags.pop() in BRANCHES and floors.pop() != len(fields):
             raise Refused(f"champ Word mal formé ({name})")
         if local in FORMULA_TAGS:
             check_formula("".join(formula), name)
