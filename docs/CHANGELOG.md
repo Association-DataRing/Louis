@@ -23,6 +23,8 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   restent visibles après rechargement. Ils n'étaient pas enregistrés.
 - **Configuration du cabinet** : le formulaire affichait « enregistré » sans rien
   écrire sur une instance neuve. Corrigé.
+- **Installeur** : le choix « bloquer le réseau local » (`LOUIS_SSRF_STRICT`)
+  était enregistré mais jamais transmis à l'application. Il l'est maintenant.
 
 ### 2026-12-23 : stockage de production, MinIO remplacé par SILO
 

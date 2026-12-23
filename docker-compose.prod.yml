@@ -147,6 +147,9 @@ services:
       LOUIS_APPROVAL_TOOLS: ${LOUIS_APPROVAL_TOOLS-edit_document,mcp}
       AUTH_SECRET: ${AUTH_SECRET:?définir AUTH_SECRET dans .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?définir ENCRYPTION_KEY dans .env}
+      # 1 = refuse aussi localhost et le réseau local dans les URL de providers
+      # et de serveurs MCP (instance partagée entre plusieurs organisations).
+      LOUIS_SSRF_STRICT: ${LOUIS_SSRF_STRICT:-}
       # Backend d'embedding souverain optionnel (Ollama/vLLM/TEI auto-hébergé).
       # Compose n'injecte PAS automatiquement le .env dans le conteneur : sans
       # ce passthrough, LOUIS_EMBEDDING_BASE_URL reste invisible côté app et
