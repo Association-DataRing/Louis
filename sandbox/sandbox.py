@@ -154,13 +154,51 @@ FORMULA_TAGS = {
 }
 BAD_FORMULA = re.compile(
     r"\b(WEBSERVICE|IMAGE|IMPORT\w*|DDE|RTD|CALL|REGISTER(\.ID)?|EXEC|EVALUATE|FOPEN)\s*\(|\|\s*'"
-    r"|'\s*https?:|(file|ftp|smb):|\\\\",
+    r"|'\s*https?:|(file|ftp|smb):|\\\\|[\"']\s*[/\\]{2}",
     re.I,
 )
-# \x00 marque le début de chaque champ : son nom est le premier mot. Tout champ
-# hors de cette liste est refusé, dont ceux qui chargent un autre fichier
-# (INCLUDEPICTURE, INCLUDETEXT, LINK, DDE, DATABASE, RD).
-FIELD = re.compile(r"\x00[\s\"]*(=|\w*)")
+# Fonctions Excel autorisées, en plus de la liste d'interdits ci-dessus. INDIRECT
+# n'y est pas : son adresse peut être assemblée à l'ouverture.
+STRINGS = re.compile(r"\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'")
+COLUMN_QUOTE = re.compile(r"\[[^\[\]]*[\"'][^\[\]]*\]")
+FUNCTION = re.compile(r"([^\W\d][\w.]*)\s*\(")
+SAFE_FUNCTIONS = set("""
+ABS ACCRINT ACCRINTM ADDRESS AGGREGATE AMORDEGRC AMORLINC AND ARRAYTOTEXT AVEDEV
+AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS BYCOL BYROW CEILING CEILING.MATH CHAR CHOOSE
+CHOOSECOLS CHOOSEROWS CLEAN CODE COLUMN COLUMNS CONCAT CONCATENATE CORREL COUNT
+COUNTA COUNTBLANK COUNTIF COUNTIFS COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM
+COUPPCD CUMIPMT CUMPRINC DATE DATEDIF DATEVALUE DAVERAGE DAY DAYS DAYS360 DB DCOUNT
+DCOUNTA DDB DGET DISC DMAX DMIN DOLLARDE DOLLARFR DPRODUCT DROP DSUM DURATION EDATE
+EFFECT EOMONTH EVEN EXACT EXP EXPAND FALSE FILTER FIND FIXED FLOOR FLOOR.MATH
+FORECAST FORECAST.LINEAR FREQUENCY FV FVSCHEDULE GEOMEAN GROWTH HLOOKUP HOUR HSTACK
+HYPERLINK IF IFERROR IFNA IFS INDEX INT INTERCEPT INTRATE IPMT IRR ISBLANK ISERR
+ISERROR ISEVEN ISFORMULA ISLOGICAL ISNA ISNONTEXT ISNUMBER ISO.CEILING ISODD
+ISOWEEKNUM ISPMT ISREF ISTEXT LAMBDA LARGE LEFT LEN LET LINEST LN LOG LOG10 LOOKUP
+LOWER MAKEARRAY MAP MATCH MAX MAXA MAXIFS MDURATION MEDIAN MID MIN MINA MINIFS
+MINUTE MIRR MOD MODE MODE.SNGL MONTH MROUND N NA NETWORKDAYS NETWORKDAYS.INTL
+NOMINAL NOT NOW NPER NPV NUMBERVALUE ODD OFFSET OR PDURATION PERCENTILE
+PERCENTILE.EXC PERCENTILE.INC PERCENTRANK PERCENTRANK.INC PI PMT POWER PPMT PRICE
+PRODUCT PROPER PV QUARTILE QUARTILE.INC QUOTIENT RAND RANDBETWEEN RANK RANK.AVG
+RANK.EQ RATE RECEIVED REDUCE REPLACE REPT RIGHT ROMAN ROUND ROUNDDOWN ROUNDUP ROW
+ROWS RRI RSQ SCAN SEARCH SECOND SEQUENCE SIGN SLN SLOPE SMALL SORT SORTBY SQRT
+STANDARDIZE STDEV STDEV.P STDEV.S STDEVP SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS
+SUMPRODUCT SUMSQ SWITCH SYD T TAKE TBILLEQ TEXT TEXTAFTER TEXTBEFORE TEXTJOIN
+TEXTSPLIT TIME TIMEVALUE TOCOL TODAY TOROW TRANSPOSE TREND TRIM TRIMMEAN TRUE TRUNC
+TYPE UNICHAR UNICODE UNIQUE UPPER VALUE VALUETOTEXT VAR VAR.P VAR.S VARP VDB VLOOKUP
+VSTACK WEEKDAY WEEKNUM WORKDAY WORKDAY.INTL WRAPCOLS WRAPROWS XIRR XLOOKUP XMATCH
+XNPV XOR YEAR YEARFRAC YIELD
+""".split())
+MATH = ("http://schemas.openxmlformats.org/officeDocument/2006/math ",
+        "http://purl.oclc.org/ooxml/officeDocument/math ")
+
+# Un champ Word est identifié par son premier mot. Tout champ hors de cette liste
+# est refusé, dont ceux qui chargent un autre fichier (INCLUDEPICTURE, LINK, DDE,
+# DATABASE, RD).
+FIELD_NAME = re.compile(r"[\s\"]*(=|[A-Za-z]+)")
+WORD = ("http://schemas.openxmlformats.org/wordprocessingml/2006/main ",
+        "http://purl.oclc.org/ooxml/wordprocessingml/main ")
+# Zones que Word peut ignorer en entier : un champ doit y tenir tout entier.
+BRANCHES = {"Choice", "Fallback", "txbxContent"}
 SAFE_FIELDS = set("""
 = PAGE NUMPAGES SECTION SECTIONPAGES TOC TC TOA TA XE INDEX REF PAGEREF NOTEREF
 STYLEREF SEQ HYPERLINK DATE TIME CREATEDATE SAVEDATE PRINTDATE EDITTIME AUTHOR
@@ -181,7 +219,7 @@ CSV_CALL = re.compile(r"\w\s*\(|\|")
 # Le survol (hlinkHover, hlinkMouseOver) n'en fait pas partie : il agit sans clic.
 CLICKABLE = {"hyperlink", "hlinkClick"}
 # Un lien vers un partage réseau enverrait les identifiants Windows.
-WEB_LINK = re.compile(r"\s*(https?|mailto|tel):|(?!\s*(\w[\w+.-]*:|//|\\\\))", re.I)
+WEB_LINK = re.compile(r"(https?|mailto|tel):|(?!\w[\w+.-]*:|[/\\]{2})", re.I)
 SVG = "http://www.w3.org/2000/svg "
 REMOTE = re.compile(r"^\s*(\w[\w+.-]*:|//|\\\\)", re.I)
 BAD_PART = re.compile(
@@ -202,18 +240,63 @@ OPAQUE_PART = re.compile(r"\.(odttf|ttf|fntdata)$|printerSettings\d*\.bin$", re.
 XML_START = re.compile(rb"[\xef\xbb\xbf\xff\xfe\x00\s]*<\x00*[\w:!?]|\x4c\x6f\xa7\x94")
 
 
+def web_link(target):
+    """Adresse web ou relative. Les lecteurs ignorent espaces et caractères de contrôle."""
+    return bool(WEB_LINK.match(re.sub(r"[\x00-\x20\x7f-\xa0\u200b-\u200f\ufeff]", "", target)))
+
+
+def check_formula(text, name):
+    called = {f.upper() for f in FUNCTION.findall(STRINGS.sub('""', text))}
+    called = {re.sub(r"^(_XLFN\.|_XLWS\.)+", "", f) for f in called}
+    # Un guillemet dans un nom de colonne fausserait le repérage des textes.
+    if BAD_FORMULA.search(text) or COLUMN_QUOTE.search(text) or called - SAFE_FUNCTIONS:
+        unknown = ", ".join(sorted(called - SAFE_FUNCTIONS))[:80]
+        raise Refused(f"formule non autorisée {unknown} ({name})")
+
+
+def check_field(text, name):
+    """`text` : instruction d'un champ, \x00 à la place des champs imbriqués."""
+    found = FIELD_NAME.match(text)
+    if not text.strip():
+        return
+    if not found or found[1].upper() not in SAFE_FIELDS:
+        raise Refused(f"champ Word non autorisé : {text.strip()[:30]!r} ({name})")
+    if found[1].upper() == "HYPERLINK":
+        for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', text[found.end():]):
+            if not web_link(quoted or bare):
+                raise Refused(f"lien vers un fichier ou un partage réseau ({name})")
+
+
 def check_xml(data, name, external=()):
     """Contrôle une partie XML d'un fichier Office sans jamais suivre de lien.
 
     `external` : relations externes de cette partie, réservées aux liens
     cliquables. Rend celles que déclare la partie, si c'est un fichier .rels."""
-    stack, formula, fields, declared = [], [], [], set()
+    stack, formula, declared = [], [], set()
+    # `fields` : champs Word ouverts, chacun [instruction, résultat commencé].
+    # `floors` : nombre de champs ouverts à l'entrée de chaque zone ignorable.
+    tags, fields, floors = [], [], []
+
+    def in_field():
+        """Un champ n'est lu que là où Word le lira aussi, sinon refus."""
+        for tag in reversed(tags):
+            if tag.rsplit(" ", 1)[-1] in BRANCHES:
+                break
+            if not tag.startswith(WORD) or tag.endswith((" del", " moveFrom")):
+                raise Refused(f"champ Word mal placé ({name})")
 
     def start(tag, raw):
         local = tag.rsplit(" ", 1)[-1]
         if local in FORMULA_TAGS and not FORMULA_TAGS.intersection(stack):
             formula.clear()
+        if local in ("fldChar", "instrText", "fldSimple"):
+            in_field()
+            if not tag.startswith(WORD):
+                raise Refused(f"champ Word mal placé ({name})")
         stack.append(local)
+        tags.append(tag)
+        if local in BRANCHES:
+            floors.append(len(fields))
 
         # Toutes les valeurs d'un même nom, quel que soit l'espace de noms : un
         # attribut leurre ne doit pas masquer celui que lira Word.
@@ -228,7 +311,7 @@ def check_xml(data, name, external=()):
             if raw.get("TargetMode", "").strip().lower() == "external" or REMOTE.match(raw.get("Target", "")):
                 if not raw.get("Type", "").endswith("/hyperlink"):
                     raise Refused(f"contenu distant lié ({name})")
-                if not WEB_LINK.match(raw.get("Target", "")):
+                if not web_link(raw.get("Target", "")):
                     raise Refused(f"lien vers un fichier ou un partage réseau ({name})")
                 declared.add(raw.get("Id"))
         if local not in CLICKABLE and any(
@@ -236,29 +319,48 @@ def check_xml(data, name, external=()):
             if k.rpartition(" ")[0].endswith("/relationships") or k.endswith(" relid")
         ):
             raise Refused(f"lien externe détourné ({name})")
+        if not web_link(raw.get("href", "")):
+            raise Refused(f"lien vers un fichier ou un partage réseau ({name})")
         if local == "fldSimple":
-            fields.extend("\x00" + v for v in values("instr"))
-        if local == "fldChar" and "begin" in values("fldCharType"):
-            fields.append("\x00")
+            for instruction in values("instr"):
+                check_field(instruction, name)
+        if local == "fldChar":
+            kinds = {v.strip().lower() for v in values("fldCharType")}
+            if kinds == {"begin"}:
+                if fields:
+                    fields[-1][0] += "\x00"
+                fields.append(["", False])
+            elif len(fields) <= (floors[-1] if floors else 0) or len(kinds) != 1:
+                raise Refused(f"champ Word mal formé ({name})")
+            elif kinds == {"separate"}:
+                fields[-1][1] = True
+            else:
+                check_field(fields.pop()[0], name)
         if local in ("imagedata", "fill", "image", "stroke", "background"):
             if any(REMOTE.match(v) for v in values("src", "href", "althref")):
                 raise Refused(f"image distante liée ({name})")
         if any(v.strip().lower().startswith(("ppaction://program", "ppaction://macro")) for v in values("action")):
             raise Refused(f"action de programme ({name})")
-        if local == "cfvo" and any(BAD_FORMULA.search(v) for v in values("val")):
-            raise Refused(f"formule qui appelle une ressource externe ({name})")
+        if local == "cfvo":
+            for value in values("val"):
+                check_formula(value, name)
         if any("macroEnabled" in v for v in values("ContentType")):
             raise Refused("macros")
 
     def chars(value):
         if FORMULA_TAGS.intersection(stack):
             formula.append(value)
-        elif "instrText" in stack[-2:]:
-            fields.append(value)
+        elif "instrText" in stack:
+            if len(fields) <= (floors[-1] if floors else 0) or fields[-1][1]:
+                raise Refused(f"champ Word mal formé ({name})")
+            fields[-1][0] += value
 
     def end(_tag):
-        if stack.pop() in FORMULA_TAGS and BAD_FORMULA.search("".join(formula)):
-            raise Refused(f"formule qui appelle une ressource externe ({name})")
+        local, tag = stack.pop(), tags.pop()
+        if local in BRANCHES and floors.pop() != len(fields):
+            raise Refused(f"champ Word mal formé ({name})")
+        if local in FORMULA_TAGS and not tag.startswith(MATH):
+            check_formula("".join(formula), name)
 
     def doctype(*_):
         raise Refused(f"DOCTYPE ({name})")
@@ -272,10 +374,8 @@ def check_xml(data, name, external=()):
         parser.Parse(data, True)
     except expat.ExpatError:
         raise Refused(f"XML invalide ({name})")
-    # Une instruction de champ peut être découpée en plusieurs morceaux.
-    for field in FIELD.findall("".join(fields)):
-        if field and field.upper() not in SAFE_FIELDS:
-            raise Refused(f"champ Word non autorisé : {field[:30]} ({name})")
+    if fields:
+        raise Refused(f"champ Word mal formé ({name})")
     return declared
 
 
@@ -330,6 +430,11 @@ def check_pdf(path):
 
     def walk(value):
         if isinstance(value, DictionaryObject):
+            uri = value["/URI"] if "/URI" in value else ""
+            if isinstance(uri, bytes):
+                uri = uri.decode("latin-1")
+            if "/Base" in value or (isinstance(uri, str) and not web_link(uri)):
+                raise Refused("PDF avec un lien vers un fichier ou un partage réseau")
             # `value[clé]` suit les références indirectes, `value.get` non.
             def get(item, key):
                 return item[key] if key in item else None

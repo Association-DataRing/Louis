@@ -31,7 +31,7 @@ exécution est inscrite au journal d'audit (`code.run`).
 | Prendre la main sur l'hôte | Pas de socket Docker, système en lecture seule, uid 65000 sans capacité, `no-new-privileges`, aucun binaire setuid, espace de travail `noexec` |
 | Laisser une trace pour l'exécution suivante | Processus tués, `/work` vidé, `/dev/shm` et files de messages fermés, IPC interdites. Si le ménage échoue, le conteneur redémarre |
 | Épuiser le serveur | 1 Go de mémoire, 1 cœur, 48 processus, 256 Mo de disque, une exécution à la fois |
-| Faire sortir des données par le fichier produit | Images et modèles distants, champs Word hors d'une liste autorisée, formules qui appellent une adresse, DDE, SVG, liens au survol ou vers un partage réseau, macros, actions et médias PDF : fichier refusé |
+| Faire sortir des données par le fichier produit | Images et modèles distants, champs Word hors d'une liste autorisée, fonctions Excel hors d'une liste autorisée, DDE, SVG, liens au survol ou vers un partage réseau, macros, actions et médias PDF : fichier refusé |
 | Attaquer Louis par le fichier produit | Liste fermée de formats (ni HTML ni SVG), signature vérifiée, taille bornée |
 | Attaquer le convertisseur d'aperçu | Gotenberg est sur un réseau interne séparé : ni Internet, ni base, ni stockage |
 

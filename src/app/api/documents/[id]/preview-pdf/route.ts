@@ -46,14 +46,14 @@ export async function GET(
     return new Response("Storage error", { status: 500 });
   }
 
-  const safeName = doc.filename
-    .replace(/\.docx$/i, ".pdf")
-    .replace(/"/g, "");
+  // Un en-tête HTTP n'accepte pas tout caractère (« € » par exemple) : le nom
+  // passe en percent-encoding.
+  const name = encodeURIComponent(doc.filename.replace(/\.[^.]+$/, "") + ".pdf");
 
   return new Response(bytes as BodyInit, {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${safeName}"`,
+      "Content-Disposition": `inline; filename="apercu.pdf"; filename*=UTF-8''${name}`,
       "Cache-Control": "private, max-age=300",
     },
   });
