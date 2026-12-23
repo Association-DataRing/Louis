@@ -6,7 +6,7 @@ import type { LanguageModel } from "ai";
 import { db } from "@/db";
 import { providerKeys, type ProviderKey } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
-import { DEFAULT_MODEL } from "./models";
+import { resolveDefaultModel } from "./live-catalog";
 
 export async function loadProviderKey(
   userId: string,
@@ -33,17 +33,17 @@ export async function loadProviderKey(
  * the OpenAI adapter with a custom baseURL — they all speak the OpenAI
  * Chat Completions protocol.
  */
-export function modelFromKey(
+export async function modelFromKey(
   key: ProviderKey,
   modelOverride?: string | null
-): LanguageModel {
+): Promise<LanguageModel> {
   const apiKey = decrypt({
     ciphertext: key.apiKeyCiphertext,
     iv: key.apiKeyIv,
     tag: key.apiKeyTag,
   });
 
-  const modelId = modelOverride || DEFAULT_MODEL[key.type];
+  const modelId = modelOverride || (await resolveDefaultModel(key));
 
   // Note `.chat(modelId)` sur tous les providers OpenAI-compatible
   // (scaleway, albert, ovh, openai_compatible, openrouter) : depuis

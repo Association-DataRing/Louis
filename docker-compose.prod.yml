@@ -56,8 +56,12 @@ services:
       timeout: 5s
       retries: 10
 
+  # MinIO ne publie plus d'images et son dépôt est archivé avec des CVE non
+  # corrigées. On utilise SILO (pgsty/silo, AGPL), un fork maintenu qui lit le
+  # même format de données. Copié sur notre GHCR par release.yml : changer la
+  # version ici ET là-bas.
   minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: ghcr.io/association-dataring/louis-minio:RELEASE.2026-12-16T00-00-00Z
     restart: unless-stopped
     command: server /data
     environment:

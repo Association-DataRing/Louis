@@ -32,7 +32,7 @@ export async function ocrWithVision(
   if (images.length === 0) return "";
 
   const key = await loadProviderKey(userId, providerKeyId);
-  const model = modelFromKey(key, modelId);
+  const model = await modelFromKey(key, modelId);
 
   const out: string[] = [];
   for (const png of images) {

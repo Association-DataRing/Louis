@@ -16,6 +16,17 @@ const nextConfig: NextConfig = {
     "tesseract.js",
     "libsodium-wrappers-sumo",
   ],
+  // Le tracing du build standalone ne suit que les imports statiques : les
+  // fichiers chargés à l'exécution (worker pdfjs `pdf.worker.mjs`, core WASM
+  // de tesseract) manquaient dans l'image Docker → « Setting up fake worker
+  // failed » à la première extraction PDF.
+  outputFileTracingIncludes: {
+    "/*": [
+      "node_modules/pdfjs-dist/**/*",
+      "node_modules/tesseract.js/**/*",
+      "node_modules/tesseract.js-core/**/*",
+    ],
+  },
 };
 
 export default withNextIntl(nextConfig);

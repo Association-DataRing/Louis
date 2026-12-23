@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { findNormalizedAdaptive } from "@/lib/text-highlight";
 import { useTranslations } from "next-intl";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -165,21 +166,32 @@ function highlightAndScroll(
   scrollEl: HTMLElement,
   needle: string
 ): void {
-  const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-  const target = normalize(needle);
-  if (target.length < 4) return;
+  // Un extrait RAG couvre plusieurs paragraphes, donc plusieurs nœuds texte
+  // docx-preview : on ne cherche jamais l'extrait entier. Même stratégie que
+  // la vue PDF : needle raccourci par paliers, comparaison sans accents ni
+  // variations d'espaces (findNormalizedAdaptive), premier nœud qui matche.
+  // Les lignes de l'extrait sont essayées dans l'ordre : la première est
+  // souvent tronquée (un chunk commence au milieu d'un paragraphe), la
+  // deuxième matche alors un paragraphe entier.
+  // ponytail: surligne la première ligne trouvée, pas tout l'extrait.
+  const lines = needle
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 8)
+    .slice(0, 6);
+  if (lines.length === 0) return;
 
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  let node = walker.nextNode() as Text | null;
-  while (node) {
-    const text = normalize(node.nodeValue ?? "");
-    if (text.includes(target)) {
+  for (const line of lines) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode() as Text | null;
+    while (node) {
       const raw = node.nodeValue ?? "";
-      const start = raw.indexOf(needle.trim());
-      if (start >= 0) {
+      const found = raw.length >= 8 ? findNormalizedAdaptive(raw, line) : null;
+      if (found) {
+        const [start, end] = found;
         const range = document.createRange();
         range.setStart(node, start);
-        range.setEnd(node, start + needle.trim().length);
+        range.setEnd(node, end);
         const mark = document.createElement("mark");
         mark.className = "louis-quote-mark";
         mark.style.backgroundColor = "var(--highlight)";
@@ -196,7 +208,7 @@ function highlightAndScroll(
         scrollEl.scrollTo({ top: Math.max(0, offset), behavior: "smooth" });
         return;
       }
+      node = walker.nextNode() as Text | null;
     }
-    node = walker.nextNode() as Text | null;
   }
 }

@@ -7,12 +7,21 @@ import { userCanAccessDocument } from "@/lib/projects/access";
 
 type Params = { id: string };
 
+// Seuls types affichés dans l'onglet. Tout le reste (text/html surtout) est
+// téléchargé : ouvert depuis notre origine, il exécuterait son script dans la
+// session de l'utilisateur.
+const INLINE_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "text/plain",
+]);
+
 /**
  * Sert le binaire d'un document de l'utilisateur.
  *
  * - `?download=1` → Content-Disposition attachment (force le download)
- * - sinon → inline (iframe peut afficher PDF directement, navigateur peut
- *   ouvrir DOCX dans la handler app si associée)
+ * - sinon → inline pour INLINE_TYPES, attachment pour les autres types
  */
 export async function GET(
   req: Request,
@@ -58,7 +67,10 @@ export async function GET(
   const asciiSafeName = doc.filename
     .replace(/[^A-Za-z0-9._-]/g, "_")
     .slice(0, 120) || "file";
-  const disposition = forceDownload ? "attachment" : "inline";
+  const disposition =
+    forceDownload || !INLINE_TYPES.has(doc.contentType)
+      ? "attachment"
+      : "inline";
 
   return new Response(bytes as BodyInit, {
     headers: {

@@ -7,6 +7,37 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-23 : stockage de production, MinIO remplacé par SILO
+
+- L'image `minio/minio` n'est plus téléchargeable : l'installeur et
+  `docker-compose.prod.yml` échouaient. Le service `minio` utilise désormais
+  SILO, un fork maintenu de MinIO, copié sur notre GHCR. Les documents déjà
+  stockés restent lisibles, sans migration. Même image en développement.
+- **Endpoint OpenAI-compatible** : le badge « UE » affiché d'office est remplacé
+  par « Local » ou « À vérifier » selon l'URL, et le modèle par défaut est lu
+  sur l'endpoint au lieu de `gpt-3.5-turbo`.
+- **DeepSeek** : les outils sont retirés au dernier pas du chat, pour éviter
+  qu'un appel d'outil s'affiche en texte brut.
+- `.env.example` : retrait des clés de providers et de connecteurs, que
+  l'application n'a jamais lues.
+- **Dépendances** : Next.js 16.5.3 et les autres paquets de production signalés
+  par `npm audit` sont mis à jour. Plusieurs avis publiés depuis août étaient
+  critiques, dont des exécutions de code à distance dans Next.js.
+- **Sécurité** : un fichier HTML importé s'ouvrait dans l'origine de Louis et
+  pouvait y exécuter du script. Il est désormais téléchargé.
+- **Image Docker** : l'aperçu et l'extraction des PDF échouaient, faute des
+  fichiers de pdfjs et de tesseract. Ils sont maintenant dans l'image.
+- **Équipes d'agents** : l'agent qui rédige la synthèse n'a plus d'outil de
+  recherche. Il s'appuie sur le travail des autres et garde la production de
+  documents.
+- **Chat** : les sources trouvées dans les documents sont de nouveau cliquables,
+  et l'extrait est surligné même s'il couvre plusieurs lignes. La salle de
+  délibération affiche un onglet par tour et une colonne par agent.
+- **Analyses tabulaires** : le formulaire propose les modèles activés dans les
+  paramètres.
+- **Coûts** : les modèles servis par OpenRouter ont un coût estimé, d'après leur
+  grille publique (`npm run pricing:sync` la met à jour).
+
 ### 2026-06-16 — PDF → Markdown comme représentation canonique
 
 - **Tout PDF devient du Markdown structuré**, qui se substitue au texte brut

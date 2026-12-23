@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   Orchestrator,
   agentToolName,
+  SYNTHESIZER_TOOLS,
   type OrchestratorWriter,
 } from "./orchestrator";
 import type {
@@ -115,6 +116,7 @@ describe("Orchestrator: mode maestro", () => {
     const maestroDef = makeAgentDef("a3", "orchestrator", "Maestro");
 
     const subContexts: AgentContext[] = [];
+    const seenDefs: Record<string, AgentDefinition> = {};
     const maestro = new FakeMaestro(maestroDef, [
       { tool: "agent_1_recherche", instruction: "Trouve les sources." },
       { tool: "agent_2_citateur", instruction: "Vérifie les citations." },
@@ -132,11 +134,17 @@ describe("Orchestrator: mode maestro", () => {
       onEvent: (e) => {
         events.push(e);
       },
-      agentFactory: (def) =>
-        def.id === "a3"
+      agentFactory: (def) => {
+        seenDefs[def.id] = def;
+        return def.id === "a3"
           ? maestro
-          : new FakeAgent(def, `out-${def.id}`, (ctx) => subContexts.push(ctx)),
+          : new FakeAgent(def, `out-${def.id}`, (ctx) => subContexts.push(ctx));
+      },
     });
+
+    // Le maestro n'a que les outils de production : la recherche passe par
+    // l'équipe (extraTools). `seenDef` = def reçue par la factory.
+    expect(seenDefs.a3?.toolAllowlist).toEqual(SYNTHESIZER_TOOLS);
 
     // Le maestro reçoit les outils d'équipe + un plafond de steps élargi.
     expect(Object.keys(maestro.seenCtx?.extraTools ?? {})).toEqual([

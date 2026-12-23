@@ -51,6 +51,7 @@ import {
 import {
   PROVIDER_CATALOG,
   SOVEREIGNTY_LABEL,
+  sovereigntyOf,
   type ProviderType,
 } from "@/lib/providers/catalog";
 import type { ProviderKey } from "@/db/schema/provider-keys";
@@ -154,7 +155,7 @@ export function ProviderCard({ type, keys }: Props) {
           {/* Sovereignty pin — top-left */}
           <CutoutCardPin className="left-3 top-3 flex items-center gap-1 rounded-full bg-card/85 px-2 py-1 backdrop-blur-sm">
             <span className="text-[10px] font-semibold uppercase tracking-widest text-card-foreground">
-              {SOVEREIGNTY_LABEL[meta.sovereignty]}
+              {SOVEREIGNTY_LABEL[sovereigntyOf(type, primary?.baseUrl)]}
             </span>
           </CutoutCardPin>
 

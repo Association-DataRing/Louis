@@ -50,7 +50,7 @@ export async function runAgentStream(
   defaults: AgentFactoryDefaults
 ): Promise<AgentRunResult> {
   const key = await loadProviderKey(ctx.userId, def.providerKeyId);
-  const model = modelFromKey(key, def.modelOverride);
+  const model = await modelFromKey(key, def.modelOverride);
   const modelMessages = applyContextBudget(
     injectUntrustedContext(await convertToModelMessages(ctx.messages), ctx)
   );

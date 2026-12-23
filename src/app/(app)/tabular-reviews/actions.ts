@@ -17,6 +17,7 @@ import {
   type ReviewColumn,
 } from "@/db/schema";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
+import { resolveDefaultModel } from "@/lib/providers/live-catalog";
 import { log } from "@/lib/log";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import { nanoid } from "nanoid";
@@ -65,7 +66,7 @@ const columnSchema = z.object({
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   providerKeyId: z.uuid(),
-  modelId: z.string().min(1),
+  modelId: z.string(),
   columns: z.array(columnSchema).min(1).max(20),
   documentIds: z.array(z.uuid()).min(0).max(200),
 });
@@ -92,13 +93,28 @@ export async function createTabularReview(
     prompt: c.prompt,
   }));
 
+  let modelId = parsed.data.modelId;
+  if (!modelId) {
+    try {
+      modelId = await resolveDefaultModel(
+        await loadProviderKey(userId, parsed.data.providerKeyId)
+      );
+    } catch {
+      return {
+        ok: false,
+        error:
+          "Impossible de trouver un modèle sur cet endpoint. Choisissez-en un dans la liste.",
+      };
+    }
+  }
+
   const [review] = await db
     .insert(tabularReviews)
     .values({
       userId,
       name: parsed.data.name,
       providerKeyId: parsed.data.providerKeyId,
-      modelId: parsed.data.modelId,
+      modelId,
       columns,
     })
     .returning({ id: tabularReviews.id });
@@ -417,7 +433,7 @@ async function processReviewRows({
   rows: Array<{ id: string; documentId: string }>;
 }): Promise<void> {
   const key = await loadProviderKey(userId, providerKeyId);
-  const model = modelFromKey(key, modelId);
+  const model = await modelFromKey(key, modelId);
 
   const valuesSchema = buildValuesSchema(columns);
 

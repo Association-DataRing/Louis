@@ -112,6 +112,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Copie multi-arch, épinglée par digest, de l'image de stockage utilisée
+      # par docker-compose.prod.yml : si l'éditeur la retire de Docker Hub
+      # (comme MinIO l'a fait), les installations continuent de fonctionner.
+      - name: Mirror storage image (SILO, fork MinIO)
+        run: |
+          docker buildx imagetools create \
+            --tag ghcr.io/association-dataring/louis-minio:RELEASE.2026-12-16T00-00-00Z \
+            pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+
       - name: Image metadata (app)
         id: meta_app
         uses: docker/metadata-action@v5

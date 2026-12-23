@@ -68,13 +68,17 @@ stockage.
 
 ### Endpoint OpenAI-compatible générique
 
-Pour brancher :
+Dans **Paramètres > Providers**, renseigner l'URL de base :
 
-- **Ollama** : `OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1`
+- **Ollama** : `http://localhost:11434/v1`
 - **vLLM** auto-hébergé : `https://votre-serveur/v1`
 - **llama.cpp** server : `http://localhost:8080/v1`
 
-Souveraineté = 🏠 Self-hosted dans l'UI Louis.
+Le badge dépend de l'URL : « Local » si elle vise la machine ou le réseau
+interne, « À vérifier » sinon (une API distante peut être hébergée hors UE).
+
+Sans modèle choisi, Louis utilise le premier modèle de chat listé par
+l'endpoint (`GET /models`).
 
 ## Coûts
 

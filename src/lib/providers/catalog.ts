@@ -8,6 +8,7 @@ import {
   IconSparkles,
 } from "@tabler/icons-react";
 import type { Icon } from "@tabler/icons-react";
+import { isLocalUrl } from "@/lib/net-guard";
 
 export type ProviderType =
   | "mistral"
@@ -19,7 +20,7 @@ export type ProviderType =
   | "openai_compatible"
   | "openrouter";
 
-export type SovereigntyTier = "fr" | "eu" | "us";
+export type SovereigntyTier = "fr" | "eu" | "us" | "local" | "unknown";
 
 export type ProviderMeta = {
   type: ProviderType;
@@ -141,7 +142,7 @@ export const PROVIDER_CATALOG: Record<ProviderType, ProviderMeta> = {
     label: "Endpoint OpenAI-compatible",
     icon: IconBuildingBank,
     docsUrl: "https://ollama.com/",
-    sovereignty: "eu",
+    sovereignty: "unknown", // dépend de l'URL, cf. sovereigntyOf
     requiresBaseUrl: true,
     testBaseUrl: null,
     authStyle: "bearer",
@@ -173,4 +174,20 @@ export const SOVEREIGNTY_LABEL: Record<SovereigntyTier, string> = {
   fr: "FR",
   eu: "UE",
   us: "US",
+  local: "Local",
+  unknown: "À vérifier",
 };
+
+/**
+ * Souveraineté effective d'une clé. Un endpoint OpenAI-compatible peut être un
+ * Ollama local comme une API hors UE : seule son URL permet de trancher.
+ */
+export function sovereigntyOf(
+  type: ProviderType,
+  baseUrl?: string | null
+): SovereigntyTier {
+  if (type === "openai_compatible" && baseUrl && isLocalUrl(baseUrl)) {
+    return "local";
+  }
+  return PROVIDER_CATALOG[type].sovereignty;
+}
