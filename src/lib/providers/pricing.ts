@@ -8,6 +8,8 @@
  * devise réelle de facturation.
  */
 
+import openRouterPricing from "./openrouter-pricing.json";
+
 export type ProviderPricing = {
   /** Coût pour 1 million de tokens d'entrée. */
   inputPerMillion: number;
@@ -85,8 +87,13 @@ const MODEL_PRICING_PREFIXES: Array<[string, ProviderPricing]> = [
  */
 function resolveModelPricing(modelId: string): ProviderPricing | undefined {
   if (MODEL_PRICING[modelId]) return MODEL_PRICING[modelId];
+  // Modèles servis via OpenRouter (`vendor/model`) : grille générée depuis
+  // leur endpoint public (scripts/sync-openrouter-pricing.mjs), en USD.
+  const or = (openRouterPricing as Record<string, Omit<ProviderPricing, "currency">>)[modelId];
+  if (or) return { ...or, currency: "USD" };
   const norm = modelId
     .toLowerCase()
+    .replace(/^[^/]+\//, "") // préfixe vendeur OpenRouter : anthropic/claude-… → claude-…
     .replace(/-\d{4}-\d{2}-\d{2}$/, "") // -2026-01-31
     .replace(/-\d{8}$/, ""); // -20260131
   if (MODEL_PRICING[norm]) return MODEL_PRICING[norm];

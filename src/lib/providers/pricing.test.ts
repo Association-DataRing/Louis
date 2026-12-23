@@ -7,6 +7,17 @@ describe("computeCost: matching tolérant", () => {
     expect(c).toEqual({ amount: 2.5, currency: "USD" });
   });
 
+  it("modèle OpenRouter (grille générée, id vendeur/modèle)", () => {
+    const c = computeCost("x-ai/grok-4.6", 1_000_000, 1_000_000);
+    expect(c).toEqual({ amount: 8, currency: "USD" });
+  });
+
+  it("préfixe vendeur OpenRouter retiré pour le repli par famille", () => {
+    const c = computeCost("anthropic/claude-sonnet-4-7-20260101", 1_000_000, 0);
+    expect(c).not.toBeNull();
+    expect(c!.amount).toBeGreaterThan(0);
+  });
+
   it("nouveau modèle de famille connue (gpt-5.5 → famille gpt-5)", () => {
     const c = computeCost("gpt-5.5", 1_000_000, 0);
     expect(c).not.toBeNull();
