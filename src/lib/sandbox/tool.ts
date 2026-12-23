@@ -35,7 +35,7 @@ Règles :
 - Fichiers fournis via document_ids : lisibles dans input/ sous leur nom (faites os.listdir("input") en cas de doute). Rien d'autre n'est accessible.
 - Écrivez les livrables dans output/, avec un nom de fichier clair en français. Formats acceptés : docx, xlsx, pptx, pdf, png, jpg, csv, txt, md, json. Pas de macros ni de contenu lié à une adresse distante. Chaque fichier devient un document de l'utilisateur et s'affiche en carte dans le chat : n'écrivez pas de lien.
 - Bibliothèques : python-docx, openpyxl, pandas, python-pptx, reportlab, pypdf, pdfplumber, matplotlib, Pillow, numpy. Aucun accès à Internet, aucune installation possible, 60 secondes au plus.
-- Dans Excel, écrivez de vraies formules plutôt que des résultats calculés, pour que l'utilisateur puisse les vérifier.
+- Dans Excel, écrivez de vraies formules plutôt que des résultats calculés, pour que l'utilisateur puisse les vérifier. Noms de fonctions en anglais (SUM, IF), Excel les traduit à l'ouverture. INDIRECT, LAMBDA et les fonctions qui lisent une adresse web sont refusées.
 - Rien n'est conservé d'un appel à l'autre : redonnez le script complet. S'il échoue, corrigez-le d'après l'erreur et relancez.
 - print() vous renvoie du texte (20 000 caractères au plus).`;
 
