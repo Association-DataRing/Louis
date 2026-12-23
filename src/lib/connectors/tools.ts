@@ -126,6 +126,9 @@ export async function buildToolsForUser(
               });
               return toolOk(
                 hits.map((h) => ({
+                  // documentId : indispensable au client pour ouvrir la
+                  // source dans le DocPanel (sans lui : /documents/undefined).
+                  documentId: h.documentId,
                   filename: h.filename,
                   chunk: h.chunkIndex,
                   content: h.content,

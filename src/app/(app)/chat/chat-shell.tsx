@@ -678,14 +678,15 @@ function ToolPart({
     }
   }
 
-  // search_documents → rendu spécial avec sources cliquables
-  if (
-    name === "search_documents" &&
-    !isPending &&
-    Array.isArray(output) &&
-    output.length > 0
-  ) {
-    const hits = output as SearchDocumentsHit[];
+  // search_documents → rendu spécial avec sources cliquables. Le tool
+  // renvoie l'enveloppe { ok, data: hits[] } : sans décodage, le rendu riche
+  // était silencieusement ignoré (pastille générique, aucune source).
+  const docHits =
+    name === "search_documents" && !isPending
+      ? unwrapToolResult<SearchDocumentsHit[]>(output)
+      : null;
+  if (Array.isArray(docHits) && docHits.length > 0) {
+    const hits = docHits;
     return (
       <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs flex flex-col gap-1.5 max-w-[85%]">
         <div className="flex items-center gap-2 text-muted-foreground">
