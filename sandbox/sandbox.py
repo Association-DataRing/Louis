@@ -314,6 +314,9 @@ def check_xml(data, name, external=()):
             raise Refused(f"élément inattendu dans une formule ou un champ ({name})")
         if local in FORMULA_TAGS and not FORMULA_TAGS.intersection(stack):
             formula.clear()
+        # Avant le séparateur, un champ ne contient que son instruction.
+        if fields and not fields[-1][1] and local in ("t", "delText", "sym"):
+            raise Refused(f"champ Word mal formé ({name})")
         if local in ("fldChar", "instrText", "fldSimple"):
             in_field()
             if not tag.startswith(WORD):
@@ -380,6 +383,8 @@ def check_xml(data, name, external=()):
             if len(fields) <= (floors[-1] if floors else 0) or fields[-1][1]:
                 raise Refused(f"champ Word mal formé ({name})")
             fields[-1][0] += value
+        elif fields and not fields[-1][1] and value.strip():
+            raise Refused(f"champ Word mal formé ({name})")
         elif FORMULA_TAGS.intersection(stack):
             formula.append(value)
 
