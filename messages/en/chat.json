@@ -72,6 +72,7 @@
     "preview": "Preview",
     "pdfType": "PDF document",
     "docxType": "Word document (.docx)",
+    "fileType": "{ext} file",
     "view": "View",
     "download": "Download",
     "editsApplied": "{count, plural, one {# edit applied} other {# edits applied}}",
@@ -94,7 +95,8 @@
       "read_document": "Reading a document",
       "find_in_document": "Exact search in a document",
       "generate_document": "Document generation",
-      "edit_document": "Tracked-changes editing"
+      "edit_document": "Tracked-changes editing",
+      "run_code": "Code execution"
     },
     "pending": {
       "pappers_search": "Searching Pappers…",
@@ -105,12 +107,17 @@
       "read_document": "Reading the document…",
       "find_in_document": "Searching the document…",
       "generate_document": "Creating the document…",
-      "edit_document": "Applying tracked changes…"
+      "edit_document": "Applying tracked changes…",
+      "run_code": "Running the code…"
     },
     "editsSummary": "{count, plural, one {# edit} other {# edits}}",
     "extractsCount": "{count, plural, one {# extract} other {# extracts}}",
     "done": "Done",
     "copyJson": "Copy JSON"
+  },
+  "runCode": {
+    "code": "Python code",
+    "result": "Result"
   },
   "citations": {
     "pappersCompanySource": "Pappers — company profile",
@@ -312,6 +319,8 @@
     "footerPdf": "Faithful PDF preview. Switch to “Markdown” to see what the AI reads.",
     "footerLibreOffice": "Paginated preview via LibreOffice — identical to the downloaded Word document.",
     "footerDocx": "DOCX rendering via docx-preview — faithful to opening in Word/Pages.",
+    "footerOffice": "Paginated preview via LibreOffice. The layout may differ in Excel or PowerPoint.",
+    "noPreview": "No preview for this format. Download the file to open it.",
     "toolbar": {
       "heading1": "Heading 1",
       "heading2": "Heading 2",
@@ -325,6 +334,7 @@
   },
   "toolMeta": {
     "chips": {
+      "code": "code",
       "document": "document",
       "edit": "edit",
       "search": "search",

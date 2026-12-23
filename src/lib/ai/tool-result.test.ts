@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   unwrapToolResult,
   toolResultOk,
-  documentArtifactFromToolResult,
+  documentArtifactsFromToolResult,
 } from "./tool-result";
 
 const DOC = { document_id: "doc1", filename: "acte.docx", format: "docx" };
@@ -50,69 +50,96 @@ describe("toolResultOk (préserve ok:false)", () => {
   });
 });
 
-describe("documentArtifactFromToolResult", () => {
+describe("documentArtifactsFromToolResult", () => {
   it("extrait l'artefact d'un generate_document (enveloppe json)", () => {
     expect(
-      documentArtifactFromToolResult("generate_document", {
+      documentArtifactsFromToolResult("generate_document", {
         type: "json",
         value: { ok: true, data: DOC },
       })
-    ).toEqual({
-      documentId: "doc1",
-      filename: "acte.docx",
-      format: "docx",
-      kind: "generated",
-    });
+    ).toEqual([
+      {
+        documentId: "doc1",
+        filename: "acte.docx",
+        format: "docx",
+        kind: "generated",
+      },
+    ]);
   });
   it("extrait l'artefact d'un edit_document (enveloppe brute)", () => {
     expect(
-      documentArtifactFromToolResult("edit_document", {
+      documentArtifactsFromToolResult("edit_document", {
         ok: true,
         data: { document_id: "d2", filename: "v2.docx", format: "docx" },
       })
-    ).toEqual({
-      documentId: "d2",
-      filename: "v2.docx",
-      format: "docx",
-      kind: "edited",
-    });
+    ).toEqual([
+      {
+        documentId: "d2",
+        filename: "v2.docx",
+        format: "docx",
+        kind: "edited",
+      },
+    ]);
   });
   it("normalise un format inconnu vers docx", () => {
     expect(
-      documentArtifactFromToolResult("generate_document", {
+      documentArtifactsFromToolResult("generate_document", {
         ok: true,
         data: { document_id: "d3", filename: "x", format: undefined },
-      })?.format
+      })[0]?.format
     ).toBe("docx");
   });
-  it("retourne null sur ok:false", () => {
+  it("ne retourne rien sur ok:false", () => {
     expect(
-      documentArtifactFromToolResult("generate_document", {
+      documentArtifactsFromToolResult("generate_document", {
         ok: false,
         error: "gotenberg ko",
       })
-    ).toBeNull();
+    ).toEqual([]);
   });
-  it("retourne null pour un outil non-effectif", () => {
+  it("ne retourne rien pour un outil non-effectif", () => {
     expect(
-      documentArtifactFromToolResult("legifrance_search", {
+      documentArtifactsFromToolResult("legifrance_search", {
         ok: true,
         data: DOC,
       })
-    ).toBeNull();
+    ).toEqual([]);
   });
-  it("retourne null si document_id ou filename manquent", () => {
+  it("ne retourne rien si document_id ou filename manquent", () => {
     expect(
-      documentArtifactFromToolResult("generate_document", {
+      documentArtifactsFromToolResult("generate_document", {
         ok: true,
         data: { filename: "x.docx" },
       })
-    ).toBeNull();
+    ).toEqual([]);
     expect(
-      documentArtifactFromToolResult("generate_document", {
+      documentArtifactsFromToolResult("generate_document", {
         ok: true,
         data: { document_id: "d" },
       })
-    ).toBeNull();
+    ).toEqual([]);
+  });
+  it("extrait tous les fichiers d'un run_code", () => {
+    expect(
+      documentArtifactsFromToolResult("run_code", {
+        type: "json",
+        value: {
+          ok: true,
+          data: {
+            files: [
+              { document_id: "a", filename: "calcul.xlsx", format: "xlsx" },
+              { filename: "sans-id.pdf" },
+              { document_id: "b", filename: "courbe.png", format: "png" },
+            ],
+          },
+        },
+      }).map((a) => [a.documentId, a.format, a.kind])
+    ).toEqual([
+      ["a", "xlsx", "generated"],
+      ["b", "png", "generated"],
+    ]);
+    expect(
+      documentArtifactsFromToolResult("run_code", { ok: true, data: {} })
+    ).toEqual([]);
   });
 });

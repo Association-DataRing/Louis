@@ -72,6 +72,7 @@
     "preview": "Aperçu",
     "pdfType": "Document PDF",
     "docxType": "Document Word (.docx)",
+    "fileType": "Fichier {ext}",
     "view": "Voir",
     "download": "Télécharger",
     "editsApplied": "{count, plural, one {# édition appliquée} other {# éditions appliquées}}",
@@ -94,7 +95,8 @@
       "read_document": "Lecture d'un document",
       "find_in_document": "Recherche exacte dans un document",
       "generate_document": "Génération de document",
-      "edit_document": "Édition en tracked changes"
+      "edit_document": "Édition en tracked changes",
+      "run_code": "Exécution de code"
     },
     "pending": {
       "pappers_search": "Recherche Pappers en cours…",
@@ -105,12 +107,17 @@
       "read_document": "Lecture du document…",
       "find_in_document": "Recherche dans le document…",
       "generate_document": "Création du document…",
-      "edit_document": "Application des tracked changes…"
+      "edit_document": "Application des tracked changes…",
+      "run_code": "Exécution du code…"
     },
     "editsSummary": "{count, plural, one {# édit} other {# édits}}",
     "extractsCount": "{count, plural, one {# extrait} other {# extraits}}",
     "done": "Terminé",
     "copyJson": "Copier le JSON"
+  },
+  "runCode": {
+    "code": "Code Python",
+    "result": "Résultat"
   },
   "citations": {
     "pappersCompanySource": "Pappers — fiche entreprise",
@@ -312,6 +319,8 @@
     "footerPdf": "Aperçu PDF fidèle. Basculez sur « Markdown » pour voir ce que l'IA lit.",
     "footerLibreOffice": "Aperçu paginé via LibreOffice — identique au document Word téléchargé.",
     "footerDocx": "Rendu DOCX via docx-preview — fidèle à l'ouverture Word/Pages.",
+    "footerOffice": "Aperçu paginé via LibreOffice. La mise en page peut différer dans Excel ou PowerPoint.",
+    "noPreview": "Pas d'aperçu pour ce format. Téléchargez le fichier pour l'ouvrir.",
     "toolbar": {
       "heading1": "Titre 1",
       "heading2": "Titre 2",
@@ -325,6 +334,7 @@
   },
   "toolMeta": {
     "chips": {
+      "code": "code",
       "document": "document",
       "edit": "édition",
       "search": "recherche",

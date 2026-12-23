@@ -112,6 +112,7 @@ export function DocPanel({
 
   const isPdf = doc?.contentType === "application/pdf";
   const isDocx = doc?.contentType === DOCX_MEDIA_TYPE;
+  const isImage = doc?.contentType.startsWith("image/") ?? false;
   const editing = isDocx && mode === "edit";
   const Icon = isPdf ? IconFileText : IconFile;
 
@@ -313,12 +314,33 @@ export function DocPanel({
           !error &&
           doc &&
           !editing &&
-          !isPdf &&
+          isDocx &&
           !doc.hasPdfPreview && (
             // Uploads users : leurs DOCX viennent de Word/Pages avec les
             // sauts de page pré-calculés (lastRenderedPageBreak), donc
             // docx-preview affiche la pagination correctement.
             <DocxView documentId={documentId} targetText={targetText} />
+          )}
+        {!loading && !error && doc && isImage && (
+          <div className="flex-1 overflow-auto p-4">
+            {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé, servi par une route authentifiée */}
+            <img
+              src={`/api/documents/${documentId}/file`}
+              alt={doc.filename}
+              className="mx-auto max-w-full rounded-md border border-border bg-white"
+            />
+          </div>
+        )}
+        {!loading &&
+          !error &&
+          doc &&
+          !isPdf &&
+          !isDocx &&
+          !isImage &&
+          !doc.hasPdfPreview && (
+            <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 text-xs">
+              {doc.extractedText ?? t("docPanel.noPreview")}
+            </pre>
           )}
       </div>
 
@@ -329,9 +351,13 @@ export function DocPanel({
             ? pdfView === "markdown"
               ? t("docPanel.footerMarkdown")
               : t("docPanel.footerPdf")
-            : doc?.hasPdfPreview
-              ? t("docPanel.footerLibreOffice")
-              : t("docPanel.footerDocx")}
+            : isDocx
+              ? doc?.hasPdfPreview
+                ? t("docPanel.footerLibreOffice")
+                : t("docPanel.footerDocx")
+              : doc?.hasPdfPreview
+                ? t("docPanel.footerOffice")
+                : doc?.filename}
       </footer>
     </aside>
   );

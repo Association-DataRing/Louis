@@ -59,6 +59,17 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+  sandbox:
+    name: Sandbox (code hostile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and attack the sandbox
+        run: sandbox/test.sh
+
   audit:
     name: Vulnerabilities (npm audit)
     runs-on: ubuntu-latest

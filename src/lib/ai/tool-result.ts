@@ -77,7 +77,8 @@ export function toolResultOk(o: unknown): { ok: boolean; error?: string } {
 export type DocumentArtifactMeta = {
   documentId: string;
   filename: string;
-  format: "docx" | "pdf";
+  /** Extension : docx, pdf, xlsx, pptx, png… */
+  format: string;
   kind: "generated" | "edited";
 };
 
@@ -87,32 +88,35 @@ const DOC_TOOL_KINDS: Record<string, DocumentArtifactMeta["kind"]> = {
 };
 
 /**
- * Si `output` est le résultat réussi d'un outil document (generate/edit),
- * retourne son artefact canonique (id, nom, format, type) — sinon null.
- * Indépendant de l'enveloppe et de la prose du modèle.
+ * Si `output` est le résultat réussi d'un outil document (generate/edit), ou
+ * d'un run_code qui a produit des fichiers, retourne les artefacts canoniques
+ * (id, nom, format, type). Indépendant de l'enveloppe et de la prose du modèle.
  */
-export function documentArtifactFromToolResult(
+export function documentArtifactsFromToolResult(
   toolName: string,
   output: unknown
-): DocumentArtifactMeta | null {
-  const kind = DOC_TOOL_KINDS[toolName];
-  if (!kind) return null;
-  const data = unwrapToolResult<{
-    document_id?: unknown;
-    filename?: unknown;
-    format?: unknown;
-  }>(output);
-  if (
-    !data ||
-    typeof data.document_id !== "string" ||
-    typeof data.filename !== "string"
-  ) {
-    return null;
-  }
-  return {
-    documentId: data.document_id,
-    filename: data.filename,
-    format: data.format === "pdf" ? "pdf" : "docx",
-    kind,
-  };
+): DocumentArtifactMeta[] {
+  type Item = { document_id?: unknown; filename?: unknown; format?: unknown };
+  const isRunCode = toolName === "run_code";
+  const kind = isRunCode ? "generated" : DOC_TOOL_KINDS[toolName];
+  if (!kind) return [];
+  const data = unwrapToolResult<Item & { files?: unknown }>(output);
+  if (!data) return [];
+  const items: Item[] = !isRunCode
+    ? [data]
+    : Array.isArray(data.files)
+      ? data.files
+      : [];
+  return items.flatMap((item) =>
+    typeof item?.document_id === "string" && typeof item.filename === "string"
+      ? [
+          {
+            documentId: item.document_id,
+            filename: item.filename,
+            format: typeof item.format === "string" ? item.format : "docx",
+            kind,
+          },
+        ]
+      : []
+  );
 }

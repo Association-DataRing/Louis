@@ -47,18 +47,21 @@ async function getLocalConvert() {
   return convertFn;
 }
 
-async function convertViaGotenberg(buffer: Buffer): Promise<Buffer | null> {
+async function convertViaGotenberg(
+  buffer: Buffer,
+  ext: string
+): Promise<Buffer | null> {
   const baseUrl = process.env.GOTENBERG_URL;
   if (!baseUrl) return null;
 
   // Gotenberg attend un multipart/form-data avec le champ "files" et un
-  // filename qui se termine par .docx pour router vers son LibreOffice
+  // filename dont l'extension permet de router vers son LibreOffice
   // interne.
   const form = new FormData();
   const blob = new Blob([new Uint8Array(buffer)], {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   });
-  form.append("files", blob, "document.docx");
+  form.append("files", blob, `document.${ext}`);
 
   const url = baseUrl.replace(/\/$/, "") + "/forms/libreoffice/convert";
   const res = await fetch(url, { method: "POST", body: form });
@@ -78,15 +81,18 @@ async function convertLocally(buffer: Buffer): Promise<Buffer | null> {
 }
 
 /**
- * Convertit un buffer DOCX en PDF. Retourne null si aucune stratégie n'est
+ * Convertit un buffer DOCX (ou XLSX, PPTX selon `ext`) en PDF. Retourne null si aucune stratégie n'est
  * disponible ou si toutes échouent.
  */
-export async function docxToPdf(buffer: Buffer): Promise<Buffer | null> {
+export async function docxToPdf(
+  buffer: Buffer,
+  ext = "docx"
+): Promise<Buffer | null> {
   // Stratégie 1 : Gotenberg si configuré (priorité — marche identique
   // dans tous les environnements).
   if (process.env.GOTENBERG_URL) {
     try {
-      return await convertViaGotenberg(buffer);
+      return await convertViaGotenberg(buffer, ext);
     } catch (err) {
       log.warn(
         "docgen",

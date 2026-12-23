@@ -35,6 +35,8 @@
     "disclaimerLabel": "Mention légale par défaut",
     "disclaimerPlaceholder": "Document généré par Louis. Ne constitue pas un conseil juridique personnalisé sans validation par un avocat.",
     "disclaimerHelp": "Ajoutée en dernière page des documents générés. Vous pouvez la surcharger ponctuellement dans la conversation.",
+    "codeExecutionLabel": "Exécution de code par les agents",
+    "codeExecutionHelp": "Les agents peuvent écrire et exécuter du Python dans un conteneur isolé, sans réseau, pour créer des fichiers Excel, Word, PowerPoint, PDF ou des graphiques. Sans effet si le service sandbox n'est pas installé.",
     "saved": "Paramètres enregistrés.",
     "save": "Enregistrer",
     "saving": "Enregistrement…"

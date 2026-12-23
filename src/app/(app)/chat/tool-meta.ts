@@ -1,4 +1,5 @@
 import {
+  IconCode,
   IconFileText,
   IconEditCircle,
   IconSearch,
@@ -32,6 +33,7 @@ export interface ToolMeta {
 const META: Record<string, ToolMeta> = {
   generate_document: { icon: IconFileText, chipKey: "document", category: "document", primary: true },
   edit_document: { icon: IconEditCircle, chipKey: "edit", category: "document", primary: true },
+  run_code: { icon: IconCode, chipKey: "code", category: "document", primary: true },
   search_documents: { icon: IconSearch, chipKey: "search", category: "recherche", primary: false },
   find_in_document: { icon: IconSearch, chipKey: "read", category: "lecture", primary: false },
   read_document: { icon: IconBook2, chipKey: "read", category: "lecture", primary: false },

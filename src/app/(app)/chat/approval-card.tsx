@@ -34,10 +34,13 @@ export function ApprovalCard({
     "pending" | "sending" | "approved" | "denied"
   >("pending");
   const meta = toolMeta(data.toolName);
+  const code = (data.input as { code?: unknown } | null | undefined)?.code;
   const inputPreview =
-    data.input && typeof data.input === "object"
-      ? JSON.stringify(data.input, null, 2)
-      : null;
+    data.toolName === "run_code" && typeof code === "string"
+      ? code
+      : data.input && typeof data.input === "object"
+        ? JSON.stringify(data.input, null, 2)
+        : null;
 
   async function respond(approved: boolean) {
     setState("sending");
