@@ -20,6 +20,9 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   qu'un appel d'outil s'affiche en texte brut.
 - `.env.example` : retrait des clés de providers et de connecteurs, que
   l'application n'a jamais lues.
+- **Dépendances** : Next.js 16.5.3 et les autres paquets de production signalés
+  par `npm audit` sont mis à jour. Plusieurs avis publiés depuis août étaient
+  critiques, dont des exécutions de code à distance dans Next.js.
 
 ### 2026-06-16 — PDF → Markdown comme représentation canonique
 
