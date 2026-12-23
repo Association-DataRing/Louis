@@ -14,7 +14,7 @@ n'importe quoi. Il s'exécute donc dans un conteneur séparé, `sandbox`.
    Unix.
 3. Le script s'exécute sous un utilisateur sans droit, 60 secondes au plus.
 4. Tous ses processus sont tués, puis les fichiers de `output/` sont contrôlés
-   dans le bac à sable et contrôlés de nouveau par Louis.
+   dans le bac à sable. Louis revérifie leur nom, leur format et leur taille.
 5. Les fichiers acceptés deviennent des documents chiffrés de l'utilisateur.
    L'espace de travail est vidé.
 
@@ -31,7 +31,7 @@ exécution est inscrite au journal d'audit (`code.run`).
 | Prendre la main sur l'hôte | Pas de socket Docker, système en lecture seule, uid 65000 sans capacité, `no-new-privileges`, aucun binaire setuid, espace de travail `noexec` |
 | Laisser une trace pour l'exécution suivante | Processus tués, `/work` vidé, `/dev/shm` et files de messages fermés, IPC interdites. Si le ménage échoue, le conteneur redémarre |
 | Épuiser le serveur | 1 Go de mémoire, 1 cœur, 48 processus, 256 Mo de disque, une exécution à la fois |
-| Faire sortir des données par le fichier produit | Images, modèles et champs Word distants, formules `WEBSERVICE` et `IMAGE`, DDE, liens externes, macros, actions PDF : fichier refusé |
+| Faire sortir des données par le fichier produit | Images et modèles distants, champs Word hors d'une liste autorisée, formules qui appellent une adresse, DDE, SVG, liens au survol ou vers un partage réseau, macros, actions et médias PDF : fichier refusé |
 | Attaquer Louis par le fichier produit | Liste fermée de formats (ni HTML ni SVG), signature vérifiée, taille bornée |
 | Attaquer le convertisseur d'aperçu | Gotenberg est sur un réseau interne séparé : ni Internet, ni base, ni stockage |
 
@@ -49,6 +49,10 @@ configuration exacte de `docker-compose.prod.yml`. La CI le lance à chaque PR.
 - **CSV.** Une ligne ou une cellule qui commence par `=`, `+`, `-` ou `@` et
   contient un appel de fonction est refusée : Excel la lirait comme une formule.
   L'agent doit alors produire un `.xlsx`.
+- **Contrôle des formats Office et PDF.** Ces formats sont vastes : le contrôle
+  ferme les voies connues, il ne prouve pas qu'il n'en existe pas d'autre. Le
+  mode protégé de Word et d'Excel reste utile pour un fichier produit à partir
+  d'un document d'origine inconnue.
 - **Résultats faux.** Le bac à sable protège le serveur, pas le raisonnement :
   un calcul produit par un agent se relit.
 

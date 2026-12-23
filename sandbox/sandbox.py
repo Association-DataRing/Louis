@@ -148,16 +148,28 @@ TEXT = {".csv", ".txt", ".md", ".json"}
 # Tout ce qui ferait appeler une adresse distante à l'ouverture du fichier (par
 # Word, Excel ou le LibreOffice de l'aperçu) : c'est la seule sortie possible
 # pour des données lues ici. Les liens cliquables restent permis.
-FORMULA_TAGS = {"f", "definedName", "formula", "formula1", "formula2"}
+FORMULA_TAGS = {
+    "f", "definedName", "formula", "formula1", "formula2",
+    "calculatedColumnFormula", "totalsRowFormula",
+}
 BAD_FORMULA = re.compile(
-    r"\b(WEBSERVICE|IMAGE|DDE|RTD|CALL|REGISTER(\.ID)?|EXEC)\s*\(|\|\s*'"
+    r"\b(WEBSERVICE|IMAGE|IMPORT\w*|DDE|RTD|CALL|REGISTER(\.ID)?|EXEC|EVALUATE|FOPEN)\s*\(|\|\s*'"
     r"|'\s*https?:|(file|ftp|smb):|\\\\",
     re.I,
 )
-# \x00 marque le début de chaque champ : son nom est le premier mot.
-BAD_FIELD = re.compile(
-    r"\x00[\s\"]*(INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DDE|DDEAUTO|DATABASE|RD)\b", re.I
-)
+# \x00 marque le début de chaque champ : son nom est le premier mot. Tout champ
+# hors de cette liste est refusé, dont ceux qui chargent un autre fichier
+# (INCLUDEPICTURE, INCLUDETEXT, LINK, DDE, DATABASE, RD).
+FIELD = re.compile(r"\x00[\s\"]*(=|\w*)")
+SAFE_FIELDS = set("""
+= PAGE NUMPAGES SECTION SECTIONPAGES TOC TC TOA TA XE INDEX REF PAGEREF NOTEREF
+STYLEREF SEQ HYPERLINK DATE TIME CREATEDATE SAVEDATE PRINTDATE EDITTIME AUTHOR
+LASTSAVEDBY TITLE SUBJECT KEYWORDS COMMENTS FILENAME FILESIZE NUMWORDS NUMCHARS
+REVNUM INFO DOCPROPERTY DOCVARIABLE USERNAME USERINITIALS USERADDRESS IF COMPARE
+SET ASK FILLIN QUOTE MERGEFIELD MERGEREC MERGESEQ NEXT NEXTIF SKIPIF ADDRESSBLOCK
+GREETINGLINE FORMTEXT FORMCHECKBOX FORMDROPDOWN SYMBOL EQ ADVANCE LISTNUM AUTONUM
+AUTONUMLGL AUTONUMOUT CITATION BIBLIOGRAPHY BARCODE DISPLAYBARCODE GOTOBUTTON
+""".split())
 BAD_TAGS = {
     "attachedTemplate", "subDoc", "altChunk", "mailMerge", "externalBook",
     "externalReference", "OLEObject", "oleObject", "control",
@@ -166,7 +178,11 @@ BAD_TAGS = {
 # français) : on refuse donc tout appel, au lieu de lister les noms dangereux.
 CSV_CALL = re.compile(r"\w\s*\(|\|")
 # Seuls éléments autorisés à pointer vers une adresse externe.
-CLICKABLE = {"hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver"}
+# Le survol (hlinkHover, hlinkMouseOver) n'en fait pas partie : il agit sans clic.
+CLICKABLE = {"hyperlink", "hlinkClick"}
+# Un lien vers un partage réseau enverrait les identifiants Windows.
+WEB_LINK = re.compile(r"\s*(https?|mailto|tel):|(?!\s*(\w[\w+.-]*:|//|\\\\))", re.I)
+SVG = "http://www.w3.org/2000/svg "
 REMOTE = re.compile(r"^\s*(\w[\w+.-]*:|//|\\\\)", re.I)
 BAD_PART = re.compile(
     r"vbaProject|vbaData|macrosheets|dialogsheets|activeX|embeddings/|externalLinks/"
@@ -204,7 +220,7 @@ def check_xml(data, name, external=()):
         def values(*wanted):
             return [v for k, v in raw.items() if k.rsplit(" ", 1)[-1] in wanted]
 
-        if local in BAD_TAGS or any(k.endswith((" link", " href")) for k in raw):
+        if local in BAD_TAGS or tag.startswith(SVG) or any(k.endswith((" link", " href")) for k in raw):
             raise Refused(f"contenu lié ou incorporé ({name})")
         if local == "Relationship":
             if any(" " in k for k in raw):
@@ -212,6 +228,8 @@ def check_xml(data, name, external=()):
             if raw.get("TargetMode", "").strip().lower() == "external" or REMOTE.match(raw.get("Target", "")):
                 if not raw.get("Type", "").endswith("/hyperlink"):
                     raise Refused(f"contenu distant lié ({name})")
+                if not WEB_LINK.match(raw.get("Target", "")):
+                    raise Refused(f"lien vers un fichier ou un partage réseau ({name})")
                 declared.add(raw.get("Id"))
         if local not in CLICKABLE and any(
             v in external for k, v in raw.items()
@@ -225,6 +243,10 @@ def check_xml(data, name, external=()):
         if local in ("imagedata", "fill", "image", "stroke", "background"):
             if any(REMOTE.match(v) for v in values("src", "href", "althref")):
                 raise Refused(f"image distante liée ({name})")
+        if any(v.strip().lower().startswith(("ppaction://program", "ppaction://macro")) for v in values("action")):
+            raise Refused(f"action de programme ({name})")
+        if local == "cfvo" and any(BAD_FORMULA.search(v) for v in values("val")):
+            raise Refused(f"formule qui appelle une ressource externe ({name})")
         if any("macroEnabled" in v for v in values("ContentType")):
             raise Refused("macros")
 
@@ -251,8 +273,9 @@ def check_xml(data, name, external=()):
     except expat.ExpatError:
         raise Refused(f"XML invalide ({name})")
     # Une instruction de champ peut être découpée en plusieurs morceaux.
-    if BAD_FIELD.search("".join(fields)):
-        raise Refused(f"champ Word qui charge une ressource externe ({name})")
+    for field in FIELD.findall("".join(fields)):
+        if field and field.upper() not in SAFE_FIELDS:
+            raise Refused(f"champ Word non autorisé : {field[:30]} ({name})")
     return declared
 
 
@@ -298,9 +321,12 @@ def check_office(path):
 
 def check_pdf(path):
     from pypdf import PdfReader
-    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
 
     active = {"/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/GoToR", "/GoToE", "/Rendition"}
+    # Script, fichier joint, formulaire XFA, page tirée d'un autre PDF.
+    forbidden = {"/JS", "/EF", "/XFA", "/Ref"}
+    media = {"/RichMedia", "/Movie", "/Sound", "/Screen", "/3D"}
 
     def walk(value):
         if isinstance(value, DictionaryObject):
@@ -309,7 +335,9 @@ def check_pdf(path):
                 return item[key] if key in item else None
 
             if (
-                "/JS" in value or "/EF" in value or get(value, "/Type") == "/EmbeddedFile"
+                forbidden.intersection(value) or get(value, "/Subtype") in media
+                # Flux dont le contenu est dans un autre fichier.
+                or (isinstance(value, StreamObject) and "/F" in value) or get(value, "/Type") == "/EmbeddedFile"
                 or get(value, "/S") in active
             ):
                 raise Refused("PDF avec action ou fichier incorporé")
@@ -419,7 +447,7 @@ def collect():
         names = sorted(os.listdir(f"{WORK}/output"))
     except OSError:
         names = []
-    for name in names[:50]:
+    for name in names[:100]:
         shown = name.encode("utf-8", "replace").decode()[:120]
         try:
             if len(files) >= MAX_FILES:
@@ -632,7 +660,8 @@ def health():
         s.settimeout(3)
         s.connect(("127.0.0.1", int(port)) if port else SOCKET)
         s.sendall(b"GET / HTTP/1.0\r\n\r\n")
-        sys.exit(0 if b" 200 " in s.recv(64) else 1)
+        with s.makefile("rb") as reply:
+            sys.exit(0 if b" 200 " in reply.read() else 1)
 
 
 if __name__ == "__main__":
