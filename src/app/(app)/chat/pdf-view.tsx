@@ -60,13 +60,13 @@ export function PdfView({ fileUrl, targetText }: Props) {
   // pour gérer la divergence NFC/NFD entre la sortie pdfjs et le texte LLM.
   const textRenderer = useCallback(
     ({ str }: { str: string }) => {
-      if (needleLines.length === 0) return str;
+      if (needleLines.length === 0) return escapeHtml(str);
       let range: [number, number] | null = null;
       for (const line of needleLines) {
         range = findNormalizedAdaptive(str, line);
         if (range) break;
       }
-      if (!range) return str;
+      if (!range) return escapeHtml(str);
       const [start, end] = range;
       const before = str.slice(0, start);
       const match = str.slice(start, end);
