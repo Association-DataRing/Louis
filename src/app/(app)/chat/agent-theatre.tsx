@@ -128,7 +128,7 @@ interface AgentTheatreProps {
 }
 
 /**
- * Theatre view — la salle de délibération. Un onglet par tour (+ synthèse),
+ * Theatre view : la salle de délibération. Un onglet par tour (+ synthèse),
  * et dans chaque tour les agents côte à côte en colonnes indépendamment
  * scrollables : on compare les positions au lieu de les lire à la suite.
  * L'onglet actif suit le dernier tour pendant le stream, sauf si
