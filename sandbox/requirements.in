@@ -1,0 +1,11 @@
+# Bibliothèques offertes au code des agents. Après modification :
+#   uv pip compile --generate-hashes --universal --python-version 3.13 \
+#     requirements.in -o requirements.txt
+matplotlib
+openpyxl
+pandas
+pdfplumber
+pypdf
+python-docx
+python-pptx
+reportlab

@@ -21,7 +21,7 @@ import {
 } from "@/lib/memory-extract";
 import { assessDeliverable } from "@/lib/orchestrator/verify";
 import {
-  documentArtifactFromToolResult,
+  documentArtifactsFromToolResult,
   type DocumentArtifactMeta,
 } from "@/lib/ai/tool-result";
 import { newApprovalId, registerApproval } from "@/lib/ai/approval";
@@ -614,7 +614,14 @@ export async function POST(req: Request) {
               output?: unknown;
             };
             const toolName = toolPart.type.replace(/^tool-/, "");
-            if (toolPart.state === "input-available" && "input" in toolPart) {
+            // Un outil terminé n'a plus que l'état output-available : sans lui,
+            // ses arguments (dont le script de run_code) étaient perdus au
+            // rechargement.
+            if (
+              (toolPart.state === "input-available" ||
+                toolPart.state === "output-available") &&
+              toolPart.input !== undefined
+            ) {
               savedParts.push({
                 type: "tool-call",
                 toolCallId: toolPart.toolCallId,
@@ -636,17 +643,17 @@ export async function POST(req: Request) {
               // Capture l'artefact document pour le persister en metadata
               // (état terminal output-available garanti, contrairement au
               // tool-call/input-available qui peut manquer après agrégation).
-              const artifact = documentArtifactFromToolResult(
+              for (const artifact of documentArtifactsFromToolResult(
                 toolName,
                 toolPart.output
-              );
-              if (
-                artifact &&
-                !docArtifacts.some(
-                  (a) => a.documentId === artifact.documentId
-                )
-              ) {
-                docArtifacts.push(artifact);
+              )) {
+                if (
+                  !docArtifacts.some(
+                    (a) => a.documentId === artifact.documentId
+                  )
+                ) {
+                  docArtifacts.push(artifact);
+                }
               }
             }
           } else if (PERSISTED_DATA_PARTS.has(part.type)) {

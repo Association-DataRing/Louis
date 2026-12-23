@@ -45,7 +45,9 @@ describe("AGENT_DEFAULTS: table des rôles spécialisés", () => {
 
   it("drafting : génération + édition de documents", () => {
     expect(AGENT_DEFAULTS.drafting?.systemPrompt).toBe(DRAFTING_SYSTEM_PROMPT);
-    expect(AGENT_DEFAULTS.drafting?.toolAllowlist).toContain("generate_document");
+    expect(AGENT_DEFAULTS.drafting?.toolAllowlist).toEqual(
+      expect.arrayContaining(["generate_document", "run_code"])
+    );
   });
 
   it("legifrance : sourcing Légifrance focalisé", () => {

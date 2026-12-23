@@ -7,6 +7,27 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-23 : les agents exécutent du code dans un bac à sable
+
+- **Nouvel outil `run_code`** : un agent écrit du Python pour créer un classeur
+  Excel, une présentation, un graphique, un document Word ou PDF, remplir un
+  modèle ou faire un calcul. Les fichiers arrivent dans les documents de
+  l'utilisateur, avec un aperçu.
+- **Isolation** : conteneur `sandbox` sans réseau, sans clé et sans accès aux
+  données. Détail et limites dans `docs/security/sandbox.md`.
+- **Réglage** : actif par défaut avec `docker-compose.prod.yml`, désactivable
+  dans `/admin/cabinet`. Louis fonctionne sans ce service.
+- **Gotenberg** passe sur un réseau interne séparé, sans accès à Internet, à la
+  base ni au stockage.
+- **Conversations** : les arguments des outils (recherche lancée, script exécuté)
+  restent visibles après rechargement. Ils n'étaient pas enregistrés.
+- **Configuration du cabinet** : le formulaire affichait « enregistré » sans rien
+  écrire sur une instance neuve. Corrigé.
+- **Aperçu** : il échouait quand le nom du fichier contenait un caractère comme
+  « € ». Corrigé.
+- **Installeur** : le choix « bloquer le réseau local » (`LOUIS_SSRF_STRICT`)
+  était enregistré mais jamais transmis à l'application. Il l'est maintenant.
+
 ### 2026-12-23 : stockage de production, MinIO remplacé par SILO
 
 - L'image `minio/minio` n'est plus téléchargeable : l'installeur et

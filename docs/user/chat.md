@@ -58,6 +58,9 @@ Quand vous voyez une pill cliquable dans la réponse (icône d'outil), c'est
 que le modèle a appelé un tool :
 
 - 🔍 `search_documents` : recherche sémantique RAG dans vos documents
+- 🧮 `run_code` : écrit et exécute un script Python isolé pour créer un fichier
+  Excel, PowerPoint, Word, PDF ou un graphique. Le script est visible en dépliant
+  la ligne de l'outil
 - 📄 `read_document` : lit le texte complet d'un document précis
 - 🔎 `find_in_document` : cherche une chaîne dans un document précis
 - 🇫🇷 `legifrance_search` : recherche dans Légifrance (via PISTE)

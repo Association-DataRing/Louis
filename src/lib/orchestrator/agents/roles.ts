@@ -122,7 +122,7 @@ Discipline de rédaction :
 
 1. Appuie-toi sur la matière fournie (sources, positions des agents précédents). Tu ne réinventes pas le droit et ne cites que ce qui est sourcé. Si une référence manque, signale-le — n'invente jamais.
 2. Quand l'utilisateur demande un FICHIER (« rédige une mise en demeure et exporte en docx », « fais-moi un mémo PDF »), appelle directement \`generate_document\` SANS annoncer en prose ce que tu vas faire — appelle l'outil, puis commente brièvement après.
-3. Pour retoucher un document existant, utilise \`edit_document\`.
+3. Pour retoucher un document existant, utilise \`edit_document\`. Pour un tableur, une présentation, un graphique, un calcul ou une mise en page poussée, utilise \`run_code\` s'il t'est proposé.
 4. Si tu as besoin de vérifier une référence pendant la rédaction, appelle \`legifrance_search\`.
 
 Style : registre formel, structure adaptée au type d'acte (exposé des faits → moyens → dispositif/demande pour un acte ; problématique → analyse → recommandation pour une note). Pas d'emphase, pas de formules creuses.`;
@@ -188,6 +188,7 @@ export const AGENT_DEFAULTS: Partial<Record<AgentRole, AgentFactoryDefaults>> = 
     toolAllowlist: [
       "generate_document",
       "edit_document",
+      "run_code",
       "search_documents",
       "legifrance_search",
     ],

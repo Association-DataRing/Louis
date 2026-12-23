@@ -86,6 +86,7 @@ jobs:
 
                 ghcr.io/association-dataring/louis:<version>
                 ghcr.io/association-dataring/louis-migrate:<version>
+                ghcr.io/association-dataring/louis-sandbox:<version>
 
   # Publication des images Docker sur GHCR : l'image app (standalone) et
   # l'image migrate (drizzle-kit push one-shot) consommées par
@@ -138,6 +139,26 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest
+
+      - name: Image metadata (sandbox)
+        id: meta_sandbox
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-sandbox
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+
+      - name: Build and push sandbox image
+        uses: docker/build-push-action@v6
+        with:
+          context: sandbox
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_sandbox.outputs.tags }}
+          labels: ${{ steps.meta_sandbox.outputs.labels }}
+          cache-from: type=gha,scope=sandbox
+          cache-to: type=gha,mode=max,scope=sandbox
 
       - name: Build and push app image
         uses: docker/build-push-action@v6

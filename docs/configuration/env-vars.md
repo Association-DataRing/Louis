@@ -54,6 +54,12 @@ Référence exhaustive. La source de vérité est [`../../.env.example`](../../.
 |---|---|---|---|
 | `GOTENBERG_URL` | non | — | URL Gotenberg pour le rendu DOCX→PDF. Fallback : LibreOffice local, puis HTML mammoth. Cf. [`installation/docker-compose.md`](../installation/docker-compose.md) |
 
+## Exécution de code
+
+| Variable | Requis | Défaut | Description |
+|---|---|---|---|
+| `LOUIS_SANDBOX_URL` | non | (vide) | Adresse du service `sandbox` : `unix:/run/sandbox/sandbox.sock` (posée par `docker-compose.prod.yml`) ou `http://127.0.0.1:3002` en développement. Vide = outil `run_code` absent. Cf. [`security/sandbox.md`](../security/sandbox.md) |
+
 ## Rate-limiting
 
 Toutes les limites s'appliquent **par utilisateur authentifié** sauf

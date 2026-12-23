@@ -68,6 +68,32 @@ services:
     ports:
       - "3001:3000"
 
+  # Bac à sable d'exécution de code (outil run_code). Mêmes restrictions qu'en
+  # production, sauf l'accès : l'app tourne ici hors de Docker, et une socket
+  # Unix ne traverse pas la machine virtuelle de Docker Desktop. Le service
+  # écoute donc en TCP, sur 127.0.0.1 seulement. Le code exécuté reste sans
+  # réseau (filtre seccomp). Activé via LOUIS_SANDBOX_URL dans .env.
+  sandbox:
+    build: ./sandbox
+    container_name: louis-sandbox
+    restart: unless-stopped
+    init: true
+    user: "0:1001"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    tmpfs:
+      - /work:uid=65000,gid=65000,mode=0700,size=256m,nr_inodes=20000,noexec,nosuid,nodev
+    environment:
+      SANDBOX_TCP_PORT: "8080"
+    ports:
+      - "127.0.0.1:3002:8080"
+
 volumes:
   louis-postgres:
   louis-redis:

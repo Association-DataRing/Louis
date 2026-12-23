@@ -5,7 +5,7 @@ import { docxToPdf } from "./libreoffice";
 import { db } from "@/db";
 import { documents } from "@/db/schema";
 import { uploadObject } from "@/lib/storage";
-import { extractText } from "@/lib/extract";
+import { extractText, isSupportedContentType } from "@/lib/extract";
 import {
   generateDek,
   encryptWithDek,
@@ -19,6 +19,14 @@ export type DocFormat = "docx" | "pdf";
 const CONTENT_TYPES: Record<DocFormat, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   pdf: "application/pdf",
+};
+
+/** Formats Office dont LibreOffice produit l'aperçu PDF. */
+const PREVIEWABLE: Record<string, string> = {
+  [CONTENT_TYPES.docx]: "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+    "pptx",
 };
 
 /**
@@ -66,9 +74,9 @@ export async function generateAndStore({
 }
 
 /**
- * Persiste un Buffer (docx ou pdf) dans S3 + row dans documents.
- * Utilisé par generate_document (sortie de generateDocx/Pdf) et par
- * edit_document (sortie de applyTrackedEdits).
+ * Persiste un Buffer dans S3 + row dans documents. Utilisé par
+ * generate_document (sortie de generateDocx/Pdf), edit_document (sortie de
+ * applyTrackedEdits) et run_code (fichiers produits dans le bac à sable).
  *
  * `parentDocumentId` + `version` permettent d'enregistrer une révision
  * (édition WYSIWYG du DocPanel) rattachée à la famille du document d'origine.
@@ -105,8 +113,13 @@ export async function storeBuffer({
     textFormat = result.format;
     if (result.truncated) extractionStatus = "truncated";
   } catch (err) {
-    extractionStatus = "failed";
-    extractionError = err instanceof Error ? err.message : "Extraction failed";
+    // Image, tableur… : pas de texte à extraire, ce n'est pas un échec.
+    if (isSupportedContentType(contentType)) {
+      extractionStatus = "failed";
+      extractionError = err instanceof Error ? err.message : "Extraction failed";
+    } else {
+      extractionStatus = "unsupported";
+    }
   }
 
   // Chiffrement à enveloppe (ADR 0005 Phase 1)
@@ -135,12 +148,12 @@ export async function storeBuffer({
 
   await uploadObject(baseKey, encryptedBuffer, contentType);
 
-  // Pour les DOCX, on tente une conversion LibreOffice → PDF pour avoir
+  // Pour les fichiers Office, on tente une conversion LibreOffice → PDF pour avoir
   // un preview visuellement identique à ce que l'utilisateur verra dans
   // Word. Échec silencieux : on retombe sur la preview HTML mammoth.
   let previewStorageKey: string | null = null;
-  if (contentType === CONTENT_TYPES.docx) {
-    const pdfBuffer = await docxToPdf(buffer);
+  if (PREVIEWABLE[contentType]) {
+    const pdfBuffer = await docxToPdf(buffer, PREVIEWABLE[contentType]);
     if (pdfBuffer) {
       previewStorageKey = `${baseKey}.preview.pdf`;
       try {

@@ -83,6 +83,33 @@ services:
       - "gotenberg"
       - "--api-port=3000"
       - "--api-timeout=60s"
+    # LibreOffice ouvre des fichiers produits par du code non fiable : il n'a
+    # accès ni à Internet, ni à la base, ni au stockage. Seule l'app le joint.
+    networks: [rendu]
+
+  # Bac à sable où les agents exécutent du Python (outil run_code) pour créer
+  # des fichiers Excel, Word, PowerPoint, PDF ou des graphiques. Ce code n'est
+  # pas fiable : aucun réseau, aucune clé, aucun accès aux données ni à Docker.
+  # Seul lien avec l'app : une socket Unix. Chaque ligne ci-dessous compte, voir
+  # docs/security/sandbox.md avant d'en retirer une.
+  sandbox:
+    image: ${LOUIS_IMAGE:-ghcr.io/association-dataring/louis}-sandbox:${LOUIS_VERSION:-latest}
+    restart: unless-stopped
+    init: true
+    network_mode: none
+    user: "0:1001"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    tmpfs:
+      - /work:uid=65000,gid=65000,mode=0700,size=256m,nr_inodes=20000,noexec,nosuid,nodev
+    volumes:
+      - louis-sandbox:/run/sandbox
 
   # One-shot : applique le schéma (pgvector + drizzle-kit push) puis sort.
   # L'app ne démarre qu'après sa réussite (service_completed_successfully).
@@ -113,8 +140,16 @@ services:
       # les endpoints localhost, pas le hostname interne `minio`).
       S3_FORCE_PATH_STYLE: "true"
       GOTENBERG_URL: http://gotenberg:3000
+      # Vide = exécution de code désactivée, Louis fonctionne sans.
+      LOUIS_SANDBOX_URL: ${LOUIS_SANDBOX_URL-unix:/run/sandbox/sandbox.sock}
+      # Outils soumis à l'approbation de l'utilisateur avant chaque appel.
+      # Ajouter run_code pour relire chaque script. Vide = aucun.
+      LOUIS_APPROVAL_TOOLS: ${LOUIS_APPROVAL_TOOLS-edit_document,mcp}
       AUTH_SECRET: ${AUTH_SECRET:?définir AUTH_SECRET dans .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?définir ENCRYPTION_KEY dans .env}
+      # 1 = refuse aussi localhost et le réseau local dans les URL de providers
+      # et de serveurs MCP (instance partagée entre plusieurs organisations).
+      LOUIS_SSRF_STRICT: ${LOUIS_SSRF_STRICT:-}
       # Backend d'embedding souverain optionnel (Ollama/vLLM/TEI auto-hébergé).
       # Compose n'injecte PAS automatiquement le .env dans le conteneur : sans
       # ce passthrough, LOUIS_EMBEDDING_BASE_URL reste invisible côté app et
@@ -123,6 +158,11 @@ services:
       LOUIS_EMBEDDING_BASE_URL: ${LOUIS_EMBEDDING_BASE_URL:-}
       LOUIS_EMBEDDING_MODEL: ${LOUIS_EMBEDDING_MODEL:-}
       LOUIS_EMBEDDING_API_KEY: ${LOUIS_EMBEDDING_API_KEY:-}
+    # Groupe autorisé à se connecter à la socket du bac à sable.
+    group_add: ["1001"]
+    volumes:
+      - louis-sandbox:/run/sandbox:ro
+    networks: [default, rendu]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -131,7 +171,12 @@ services:
       minio:
         condition: service_healthy
 
+networks:
+  rendu:
+    internal: true
+
 volumes:
   louis-postgres:
   louis-redis:
   louis-minio:
+  louis-sandbox:
