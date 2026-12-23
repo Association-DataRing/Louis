@@ -158,13 +158,17 @@ BAD_FORMULA = re.compile(
     re.I,
 )
 # Fonctions Excel autorisées, en plus de la liste d'interdits ci-dessus. INDIRECT
-# n'y est pas : son adresse peut être assemblée à l'ouverture.
+# n'y est pas : son adresse peut être assemblée à l'ouverture. LAMBDA et MAP non
+# plus : elles appellent une fonction reçue par son nom, donc sans parenthèse.
 STRINGS = re.compile(r"\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'")
-COLUMN_QUOTE = re.compile(r"\[[^\[\]]*[\"'][^\[\]]*\]")
+COLUMN_QUOTE = re.compile(r"\[[^\]]*[\"']")
+# HYPERLINK doit commencer par une adresse en clair, complète ou suivie de « & ».
+LINK_CALL = re.compile(r"\bHYPERLINK\s*\(", re.I)
+LINK_ARGUMENT = re.compile(r'\s*"((?:[^"]|"")*)"\s*([,)&])')
 FUNCTION = re.compile(r"([^\W\d][\w.]*)\s*\(")
 SAFE_FUNCTIONS = set("""
 ABS ACCRINT ACCRINTM ADDRESS AGGREGATE AMORDEGRC AMORLINC AND ARRAYTOTEXT AVEDEV
-AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS BYCOL BYROW CEILING CEILING.MATH CHAR CHOOSE
+AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS CEILING CEILING.MATH CHAR CHOOSE
 CHOOSECOLS CHOOSEROWS CLEAN CODE COLUMN COLUMNS CONCAT CONCATENATE CORREL COUNT
 COUNTA COUNTBLANK COUNTIF COUNTIFS COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM
 COUPPCD CUMIPMT CUMPRINC DATE DATEDIF DATEVALUE DAVERAGE DAY DAYS DAYS360 DB DCOUNT
@@ -173,14 +177,14 @@ EFFECT EOMONTH EVEN EXACT EXP EXPAND FALSE FILTER FIND FIXED FLOOR FLOOR.MATH
 FORECAST FORECAST.LINEAR FREQUENCY FV FVSCHEDULE GEOMEAN GROWTH HLOOKUP HOUR HSTACK
 HYPERLINK IF IFERROR IFNA IFS INDEX INT INTERCEPT INTRATE IPMT IRR ISBLANK ISERR
 ISERROR ISEVEN ISFORMULA ISLOGICAL ISNA ISNONTEXT ISNUMBER ISO.CEILING ISODD
-ISOWEEKNUM ISPMT ISREF ISTEXT LAMBDA LARGE LEFT LEN LET LINEST LN LOG LOG10 LOOKUP
-LOWER MAKEARRAY MAP MATCH MAX MAXA MAXIFS MDURATION MEDIAN MID MIN MINA MINIFS
+ISOWEEKNUM ISPMT ISREF ISTEXT LARGE LEFT LEN LET LINEST LN LOG LOG10 LOOKUP
+LOWER MATCH MAX MAXA MAXIFS MDURATION MEDIAN MID MIN MINA MINIFS
 MINUTE MIRR MOD MODE MODE.SNGL MONTH MROUND N NA NETWORKDAYS NETWORKDAYS.INTL
 NOMINAL NOT NOW NPER NPV NUMBERVALUE ODD OFFSET OR PDURATION PERCENTILE
 PERCENTILE.EXC PERCENTILE.INC PERCENTRANK PERCENTRANK.INC PI PMT POWER PPMT PRICE
 PRODUCT PROPER PV QUARTILE QUARTILE.INC QUOTIENT RAND RANDBETWEEN RANK RANK.AVG
-RANK.EQ RATE RECEIVED REDUCE REPLACE REPT RIGHT ROMAN ROUND ROUNDDOWN ROUNDUP ROW
-ROWS RRI RSQ SCAN SEARCH SECOND SEQUENCE SIGN SLN SLOPE SMALL SORT SORTBY SQRT
+RANK.EQ RATE RECEIVED REPLACE REPT RIGHT ROMAN ROUND ROUNDDOWN ROUNDUP ROW
+ROWS RRI RSQ SEARCH SECOND SEQUENCE SIGN SLN SLOPE SMALL SORT SORTBY SQRT
 STANDARDIZE STDEV STDEV.P STDEV.S STDEVP SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS
 SUMPRODUCT SUMSQ SWITCH SYD T TAKE TBILLEQ TEXT TEXTAFTER TEXTBEFORE TEXTJOIN
 TEXTSPLIT TIME TIMEVALUE TOCOL TODAY TOROW TRANSPOSE TREND TRIM TRIMMEAN TRUE TRUNC
@@ -249,9 +253,19 @@ def check_formula(text, name):
     called = {f.upper() for f in FUNCTION.findall(STRINGS.sub('""', text))}
     called = {re.sub(r"^(_XLFN\.|_XLWS\.)+", "", f) for f in called}
     # Un guillemet dans un nom de colonne fausserait le repérage des textes.
-    if BAD_FORMULA.search(text) or COLUMN_QUOTE.search(text) or called - SAFE_FUNCTIONS:
+    if (
+        BAD_FORMULA.search(text) or COLUMN_QUOTE.search(text)
+        or "_XLETA." in text.upper() or called - SAFE_FUNCTIONS
+    ):
         unknown = ", ".join(sorted(called - SAFE_FUNCTIONS))[:80]
         raise Refused(f"formule non autorisée {unknown} ({name})")
+    for call in LINK_CALL.finditer(text):
+        address = LINK_ARGUMENT.match(text, call.end())
+        joined = address and address[2] == "&"
+        if not address or not web_link(address[1]) or (
+            joined and not re.match(r"https?://|mailto:|tel:|#", address[1], re.I)
+        ):
+            raise Refused(f"HYPERLINK sans adresse web en clair ({name})")
 
 
 def check_field(text, name):
@@ -262,6 +276,8 @@ def check_field(text, name):
     if not found or found[1].upper() not in SAFE_FIELDS:
         raise Refused(f"champ Word non autorisé : {text.strip()[:30]!r} ({name})")
     if found[1].upper() == "HYPERLINK":
+        if "\x00" in text:
+            raise Refused(f"lien dont l'adresse est calculée ({name})")
         for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', text[found.end():]):
             if not web_link(quoted or bare):
                 raise Refused(f"lien vers un fichier ou un partage réseau ({name})")
@@ -286,7 +302,14 @@ def check_xml(data, name, external=()):
                 raise Refused(f"champ Word mal placé ({name})")
 
     def start(tag, raw):
-        local = tag.rsplit(" ", 1)[-1]
+        local = "math" if tag.startswith(MATH) else tag.rsplit(" ", 1)[-1]
+        # Ces éléments ne contiennent que du texte. Word et Excel ignoreraient un
+        # élément inconnu placé au milieu, pas ce contrôle.
+        parent = stack[-1] if stack else ""
+        if parent == "instrText" or (parent in FORMULA_TAGS and not (
+            local == "f" and parent.startswith("formula") and not "".join(formula).strip()
+        )):
+            raise Refused(f"élément inattendu dans une formule ou un champ ({name})")
         if local in FORMULA_TAGS and not FORMULA_TAGS.intersection(stack):
             formula.clear()
         if local in ("fldChar", "instrText", "fldSimple"):
@@ -348,18 +371,19 @@ def check_xml(data, name, external=()):
             raise Refused("macros")
 
     def chars(value):
-        if FORMULA_TAGS.intersection(stack):
-            formula.append(value)
-        elif "instrText" in stack:
+        if "instrText" in stack:
             if len(fields) <= (floors[-1] if floors else 0) or fields[-1][1]:
                 raise Refused(f"champ Word mal formé ({name})")
             fields[-1][0] += value
+        elif FORMULA_TAGS.intersection(stack):
+            formula.append(value)
 
     def end(_tag):
-        local, tag = stack.pop(), tags.pop()
+        local = stack.pop()
+        tags.pop()
         if local in BRANCHES and floors.pop() != len(fields):
             raise Refused(f"champ Word mal formé ({name})")
-        if local in FORMULA_TAGS and not tag.startswith(MATH):
+        if local in FORMULA_TAGS:
             check_formula("".join(formula), name)
 
     def doctype(*_):

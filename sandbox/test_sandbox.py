@@ -292,7 +292,15 @@ corps('ok_champs.docx', deb + txt(b' IF ') + deb + txt(b' PAGE ') + sep + b'<w:r
 patch('ok_hyper.docx', 'partage2.docx', R, b'http://evil/', b'/\\evil/')
 formula('indirect.xlsx', '=INDIRECT("ht"&"tp://evil")'); formula('lien_unc.xlsx', '=HYPERLINK("//evil/a","x")')
 formula('masque.xlsx', '=T[a"b]&INCONNU("x")&T[c"d]')
-formula('ok_formules.xlsx', '=IF(\'Feuille (1)\'!A1>0,_xlfn.XLOOKUP(A1,B:B,C:C,"Total (net)"),ROUND(PMT(A1/12,12,-B1),2))')
+formula('ok_formules.xlsx', '=IF(\'Feuille (1)\'!A1>0,_xlfn.XLOOKUP(A1,B:B,C:C,"Total (net)"),ROUND(PMT(A1/12,12,-B1),2))&HYPERLINK("https://example.org/"&A1,"voir")&HYPERLINK("#Feuil1!A1","ici")&TEXT(A1,"[h]:mm")')
+corps('fraction.docx', deb + b'<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f>' + mal + b'</m:f></m:oMath>' + fin)
+corps('enfant.docx', deb + txt(b'<z:a>PAGE </z:a>INCLUDEPICTURE "http://evil"') + fin)
+corps('lien_calcule.docx', deb + txt(b'HYPERLINK ') + deb + txt(b'QUOTE "x"') + fin + fin)
+corps('ok_equation.docx', b'<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><m:t>sin(x)</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>')
+patch('ok_somme.xlsx', 'enfant.xlsx', 'xl/worksheets/sheet1.xml', b'SUM(B1:B2)', b'INCON<z:a xmlns:z="urn:z">SUM(</z:a>NUE(1)')
+formula('par_nom.xlsx', '=_xlfn.MAP(A1,_xleta.WEBSERVICE)'); formula('par_nom2.xlsx', '=IF(1,_xleta.SUM)')
+formula('crochet.xlsx', '=T[a\'[b"c]&INCONNU("x")&T[d"e]')
+formula('lien_calcule.xlsx', '=HYPERLINK(CHAR(92)&CHAR(92)&"evil","x")'); formula('lien_colle.xlsx', '=HYPERLINK("fi"&"le://evil","x")')
 def lien(u): return lambda w: w._root_object.update({NameObject('/Z'): DictionaryObject({NameObject('/URI'): TextStringObject(u)})})
 pdf('lien_unc.pdf', lien('\\\\evil\\x')); pdf('lien_file.pdf', lien('fi\nle://evil')); pdf('ok_lien.pdf', lien('https://example.org'))
 # Formules dans un CSV, y compris en français et avec un séparateur choisi.
@@ -305,7 +313,7 @@ for name, text in {
 """
     # 10 fichiers au plus par exécution : les piégés d'abord, les témoins ensuite.
     tri = "\nimport glob, os\nfor f in glob.glob(o + '*'):\n    if f.startswith(o + 'ok_') %s: os.remove(f)"
-    r, sains = run(code + tri % ""), run(code + tri % "is False")
+    r, sains = run(code + tri % ""), run(code + tri % "is False" + "\nos.remove(o + 'ok_blanc.pdf')")
     assert (r["outcome"], sains["outcome"]) == ("ok", "ok"), r["stderr"]
     assert names(r) == [], names(r)
     assert len(names(sains)) == 10 and not sains["refused"], sains["refused"]

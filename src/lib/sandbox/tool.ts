@@ -177,6 +177,9 @@ export function buildRunCodeTool({
           files: stored,
           refused: result.refused,
           stdout: result.stdout,
+          ...(stored.length === 0 && {
+            note: "Aucun fichier reçu : seuls ceux écrits dans output/ sont conservés.",
+          }),
         });
       }),
   });
