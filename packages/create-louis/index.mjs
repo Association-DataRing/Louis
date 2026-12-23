@@ -389,7 +389,9 @@ async function listEndpointModels(baseUrl, apiKey, timeoutMs = 1500) {
     const body = await res.json();
     const ids = (body?.data || [])
       .map((m) => m?.id)
-      .filter((id) => id && !/embed|rerank|whisper|tts|\bbge\b|\bnomic\b/i.test(id));
+      // Un id finit dans un fichier d'environnement : rien d'autre qu'un nom.
+      .filter((id) => typeof id === "string" && /^[\w.:/@+-]{1,200}$/.test(id))
+      .filter((id) => !/embed|rerank|whisper|tts|\bbge\b|\bnomic\b/i.test(id));
     return ids.length ? ids : null;
   } catch {
     return null;
@@ -676,6 +678,10 @@ function seedSetup(installDir, admin, provider) {
       envLines.push("SEED_MODEL_HINT=" + (provider.model.hint || ""));
     }
   }
+  // Un saut de ligne dans une valeur ajouterait une variable au conteneur.
+  // (La 1re ligne vient de notre propre .env, parfois en CRLF sous Windows.)
+  if (envLines.slice(1).some((l) => /[\r\n\0]/.test(l)))
+    return { ok: false, output: "Saut de ligne interdit dans les valeurs saisies." };
   const tmp = path.join(os.tmpdir(), `louis-seed-${randomBytes(6).toString("hex")}.env`);
   writeFileSync(tmp, envLines.join("\n") + "\n", { mode: 0o600 });
   try {

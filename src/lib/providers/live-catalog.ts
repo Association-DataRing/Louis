@@ -1,5 +1,6 @@
 import { tryDecrypt } from "@/lib/crypto";
 import type { ProviderKey } from "@/db/schema";
+import { assertSafeUrl } from "@/lib/net-guard";
 import { DEFAULT_MODEL, MODEL_CATALOG } from "./models";
 
 /**
@@ -149,12 +150,16 @@ async function fetchOpenAiCompat(
   url: string,
   apiKey: string
 ): Promise<LiveModel[]> {
+  // L'URL peut venir de l'installeur, qui ne la contrôle pas ; et une
+  // redirection contournerait le contrôle en visant une adresse interdite.
+  assertSafeUrl(url);
   const res = await fetch(url, {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       Accept: "application/json",
     },
     cache: "no-store",
+    redirect: "error",
     // Appelé au rendu du chat : un endpoint éteint ne doit pas le figer.
     signal: AbortSignal.timeout(5000),
   });

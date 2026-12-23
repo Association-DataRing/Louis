@@ -99,10 +99,11 @@ export async function createTabularReview(
       modelId = await resolveDefaultModel(
         await loadProviderKey(userId, parsed.data.providerKeyId)
       );
-    } catch (err) {
+    } catch {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Modèle introuvable.",
+        error:
+          "Impossible de trouver un modèle sur cet endpoint. Choisissez-en un dans la liste.",
       };
     }
   }
