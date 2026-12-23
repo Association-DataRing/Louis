@@ -17,7 +17,9 @@ relance un conteneur propre.
 """
 
 import base64
+import csv
 import ctypes
+import io
 import json
 import os
 import re
@@ -160,45 +162,70 @@ BAD_TAGS = {
     "attachedTemplate", "subDoc", "altChunk", "mailMerge", "externalBook",
     "externalReference", "OLEObject", "oleObject", "control",
 }
-RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships "
+# Une formule dans un CSV. Les noms de fonctions y sont traduits (SERVICEWEB en
+# français) : on refuse donc tout appel, au lieu de lister les noms dangereux.
+CSV_CALL = re.compile(r"\w\s*\(|\|")
+# Seuls éléments autorisés à pointer vers une adresse externe.
+CLICKABLE = {"hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver"}
 REMOTE = re.compile(r"^\s*(\w[\w+.-]*:|//|\\\\)", re.I)
 BAD_PART = re.compile(
     r"vbaProject|vbaData|macrosheets|dialogsheets|activeX|embeddings/|externalLinks/"
     r"|connections\.xml|queryTables|afchunk",
     re.I,
 )
-# Parties binaires inertes. Toute autre partie doit être du XML contrôlé.
-INERT_PART = re.compile(
-    r"/$|\.(png|jpe?g|gif|bmp|tiff?|emf|wmf|wdp|odttf|ttf|fntdata)$|printerSettings\d*\.bin$",
-    re.I,
+# Parties binaires, reconnues à leur contenu : l'extension ne prouve rien, car
+# c'est une relation qui dit à Word ou à LibreOffice comment lire la partie.
+IMAGE_PART = re.compile(r"\.(png|jpe?g|gif|bmp|tiff?|emf|wmf|wdp)$", re.I)
+IMAGE_MAGIC = (
+    b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8", b"BM", b"II*\x00", b"MM\x00*",
+    b"\x01\x00\x00\x00", b"\xd7\xcd\xc6\x9a", b"\x01\x00\x09\x00", b"II\xbc",
 )
+# Polices (parfois brouillées) et réglages d'imprimante n'ont pas de signature :
+# on vérifie que ce n'est pas du XML, quel que soit son encodage.
+OPAQUE_PART = re.compile(r"\.(odttf|ttf|fntdata)$|printerSettings\d*\.bin$", re.I)
+XML_START = re.compile(rb"[\xef\xbb\xbf\xff\xfe\x00\s]*<\x00*[\w:!?]|\x4c\x6f\xa7\x94")
 
 
-def check_xml(data, name):
-    """Contrôle une partie XML d'un fichier Office sans jamais suivre de lien."""
-    stack, formula, fields = [], [], []
+def check_xml(data, name, external=()):
+    """Contrôle une partie XML d'un fichier Office sans jamais suivre de lien.
+
+    `external` : relations externes de cette partie, réservées aux liens
+    cliquables. Rend celles que déclare la partie, si c'est un fichier .rels."""
+    stack, formula, fields, declared = [], [], [], set()
 
     def start(tag, raw):
         local = tag.rsplit(" ", 1)[-1]
         if local in FORMULA_TAGS and not FORMULA_TAGS.intersection(stack):
             formula.clear()
         stack.append(local)
-        attrs = {k.rsplit(" ", 1)[-1]: v for k, v in raw.items()}
-        if local in BAD_TAGS or RELATIONSHIPS + "link" in raw or RELATIONSHIPS + "href" in raw:
+
+        # Toutes les valeurs d'un même nom, quel que soit l'espace de noms : un
+        # attribut leurre ne doit pas masquer celui que lira Word.
+        def values(*wanted):
+            return [v for k, v in raw.items() if k.rsplit(" ", 1)[-1] in wanted]
+
+        if local in BAD_TAGS or any(k.endswith((" link", " href")) for k in raw):
             raise Refused(f"contenu lié ou incorporé ({name})")
-        if local == "Relationship" and not attrs.get("Type", "").endswith("/hyperlink"):
-            external = attrs.get("TargetMode", "").lower() == "external"
-            if external or REMOTE.match(attrs.get("Target", "")):
-                raise Refused(f"contenu distant lié ({name})")
+        if local == "Relationship":
+            if any(" " in k for k in raw):
+                raise Refused(f"relation invalide ({name})")
+            if raw.get("TargetMode", "").strip().lower() == "external" or REMOTE.match(raw.get("Target", "")):
+                if not raw.get("Type", "").endswith("/hyperlink"):
+                    raise Refused(f"contenu distant lié ({name})")
+                declared.add(raw.get("Id"))
+        if local not in CLICKABLE and any(
+            v in external for k, v in raw.items()
+            if k.rpartition(" ")[0].endswith("/relationships") or k.endswith(" relid")
+        ):
+            raise Refused(f"lien externe détourné ({name})")
         if local == "fldSimple":
-            fields.append("\x00" + attrs.get("instr", ""))
-        if local == "fldChar" and attrs.get("fldCharType") == "begin":
+            fields.extend("\x00" + v for v in values("instr"))
+        if local == "fldChar" and "begin" in values("fldCharType"):
             fields.append("\x00")
         if local in ("imagedata", "fill", "image", "stroke", "background"):
-            for key in ("src", "href", "althref"):
-                if REMOTE.match(attrs.get(key, "")):
-                    raise Refused(f"image distante liée ({name})")
-        if "macroEnabled" in attrs.get("ContentType", ""):
+            if any(REMOTE.match(v) for v in values("src", "href", "althref")):
+                raise Refused(f"image distante liée ({name})")
+        if any("macroEnabled" in v for v in values("ContentType")):
             raise Refused("macros")
 
     def chars(value):
@@ -226,6 +253,7 @@ def check_xml(data, name):
     # Une instruction de champ peut être découpée en plusieurs morceaux.
     if BAD_FIELD.search("".join(fields)):
         raise Refused(f"champ Word qui charge une ressource externe ({name})")
+    return declared
 
 
 def check_office(path):
@@ -239,7 +267,9 @@ def check_office(path):
                 raise Refused("parties en double")
             if len(parts) > 5000 or sum(p.file_size for p in parts) > 200 * MB:
                 raise Refused("trop volumineux une fois décompressé")
-            for part in parts:
+            external = {}
+            # Les relations d'abord : elles disent quels liens sont externes.
+            for part in sorted(parts, key=lambda p: not p.filename.lower().endswith(".rels")):
                 name = part.filename
                 # Un graphique PowerPoint embarque ses données en .xlsx.
                 if re.search(r"embeddings/[^/]+\.xlsx$", name, re.I):
@@ -247,8 +277,20 @@ def check_office(path):
                         check_office(inner)
                 elif BAD_PART.search(name):
                     raise Refused(f"contenu actif ou incorporé ({name})")
-                elif not INERT_PART.search(name):
-                    check_xml(archive.read(part), name)
+                elif name.endswith("/") and part.file_size == 0:
+                    continue
+                elif IMAGE_PART.search(name):
+                    if not archive.read(part).startswith(IMAGE_MAGIC):
+                        raise Refused(f"image invalide ({name})")
+                elif OPAQUE_PART.search(name):
+                    if XML_START.match(archive.read(part)):
+                        raise Refused(f"contenu déguisé ({name})")
+                else:
+                    folder, _, base = name.lower().rpartition("/")
+                    rels = f"{folder}/_rels/{base}.rels".lstrip("/")
+                    external[name.lower()] = check_xml(
+                        archive.read(part), name, external.get(rels, ())
+                    )
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, RuntimeError,
             NotImplementedError):
         raise Refused("ce n'est pas un fichier Office valide")
@@ -262,11 +304,18 @@ def check_pdf(path):
 
     def walk(value):
         if isinstance(value, DictionaryObject):
-            if "/JS" in value or "/EmbeddedFile" == value.get("/Type") or value.get("/S") in active:
+            # `value[clé]` suit les références indirectes, `value.get` non.
+            def get(item, key):
+                return item[key] if key in item else None
+
+            if (
+                "/JS" in value or "/EF" in value or get(value, "/Type") == "/EmbeddedFile"
+                or get(value, "/S") in active
+            ):
                 raise Refused("PDF avec action ou fichier incorporé")
-            opening = value.get("/OpenAction")
+            opening = get(value, "/OpenAction")
             if "/AA" in value or ("/S" in value and "/Next" in value) or (
-                isinstance(opening, DictionaryObject) and opening.get("/S") != "/GoTo"
+                isinstance(opening, DictionaryObject) and get(opening, "/S") != "/GoTo"
             ):
                 raise Refused("PDF avec action automatique")
             for key in value:
@@ -287,6 +336,25 @@ def check_pdf(path):
         raise
     except Exception:
         raise Refused("PDF illisible")
+
+
+def check_csv(text):
+    """Refuse les formules, qu'un tableur exécuterait à l'ouverture."""
+    csv.field_size_limit(MAX_FILE)
+    text = text.lstrip("\ufeff")
+    # Première ligne « sep=x » : Excel prend ce séparateur.
+    chosen = re.match(r'"?sep=([^\r\n])', text, re.I)
+    for delimiter in {",", ";", "\t", "|", *(chosen.groups() if chosen else ())} - {'"', " "}:
+        for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
+            for cell in row:
+                cell = cell.strip()
+                if cell[:1] in tuple("=+-@＝＋－＠") and (
+                    CSV_CALL.search(cell) or BAD_FORMULA.search(cell)
+                ):
+                    raise Refused(
+                        "une ligne ou une cellule CSV commence par = + - ou @ et ressemble"
+                        " à une formule : utiliser un fichier .xlsx"
+                    )
 
 
 def read_output(name):
@@ -314,9 +382,16 @@ def read_output(name):
             check_pdf(path)
     else:
         try:
-            data.decode("utf-8")
+            text = data.decode("utf-8")
         except UnicodeDecodeError:
             raise Refused("texte non UTF-8")
+        if "\x00" in text:
+            raise Refused("texte non UTF-8")
+        if ext == ".csv":
+            try:
+                check_csv(text)
+            except csv.Error:
+                raise Refused("CSV illisible")
     return data
 
 

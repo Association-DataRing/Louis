@@ -46,8 +46,9 @@ configuration exacte de `docker-compose.prod.yml`. La CI le lance à chaque PR.
   `sandbox`. Cette combinaison n'est pas testée par le projet.
 - **Liens cliquables.** Ils restent permis dans les fichiers produits. Un lien
   piégé demande un clic de l'utilisateur, comme un lien dans une réponse.
-- **CSV.** Une cellule qui commence par `=` est lue comme une formule par Excel,
-  qui demande confirmation avant tout appel externe.
+- **CSV.** Une ligne ou une cellule qui commence par `=`, `+`, `-` ou `@` et
+  contient un appel de fonction est refusée : Excel la lirait comme une formule.
+  L'agent doit alors produire un `.xlsx`.
 - **Résultats faux.** Le bac à sable protège le serveur, pas le raisonnement :
   un calcul produit par un agent se relit.
 
