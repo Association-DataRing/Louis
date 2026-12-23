@@ -58,6 +58,23 @@ function isUlaV6(host: string): boolean {
   return /^f[cd][0-9a-f]{2}:/i.test(host);
 }
 
+/**
+ * Vrai si l'URL vise la machine ou le réseau local : loopback, plages privées,
+ * nom court (service Docker) ou suffixe réservé au réseau interne.
+ */
+export function isLocalUrl(raw: string): boolean {
+  let host: string;
+  try {
+    host = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    return false;
+  }
+  if (host.includes(":")) return host === "::1" || isUlaV6(host);
+  // IPv4 complète exigée : « 10.exemple.com » est un nom public.
+  if (/^\d+(\.\d+){3}$/.test(host)) return isPrivateV4(host);
+  return !host.includes(".") || /\.(localhost|local|lan|internal)$/.test(host);
+}
+
 function isStrict(): boolean {
   const v = process.env.LOUIS_SSRF_STRICT;
   return v === "1" || v === "true";

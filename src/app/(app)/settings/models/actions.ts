@@ -13,6 +13,7 @@ import {
   type ModelSetting,
 } from "@/db/schema";
 import { MODEL_CATALOG } from "@/lib/providers/models";
+import { fetchLiveModels, isChatModel } from "@/lib/providers/live-catalog";
 import type { ProviderType } from "@/lib/providers/catalog";
 
 export type ActionResult = BaseActionResult;
@@ -166,7 +167,7 @@ export async function listEnabledModels(
   // Récupère les providers réellement connectés pour ne pas seed des
   // modèles d'un type non utilisable (clé absente).
   const activeKeys = await db
-    .select({ type: providerKeys.type })
+    .select()
     .from(providerKeys)
     .where(
       and(eq(providerKeys.userId, userId), eq(providerKeys.isActive, true))
@@ -187,7 +188,16 @@ export async function listEnabledModels(
     typeof MODEL_CATALOG[ProviderType],
   ][]) {
     if (!activeTypes.has(type)) continue;
-    for (const m of models) {
+    // Endpoint compatible : ses vrais modèles, pas notre catalogue. S'il est
+    // injoignable on ne sème rien, la prochaine visite réessaiera.
+    const compatKey =
+      type === "openai_compatible" && activeKeys.find((k) => k.type === type);
+    const seedModels = compatKey
+      ? (await fetchLiveModels(compatKey).catch(() => []))
+          .filter((m) => isChatModel(m.id))
+          .slice(0, 20)
+      : models;
+    for (const m of seedModels) {
       seed.push({
         userId,
         providerType: type,

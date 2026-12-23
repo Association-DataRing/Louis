@@ -87,6 +87,23 @@ export function composeSystem(
 }
 
 /**
+ * Réglages du dernier pas : plus d'appel d'outil, on conclut. Des
+ * réponses DeepSeek se terminent par un appel d'outil écrit en texte brut
+ * (balises DSML), vraisemblablement ici : `toolChoice: "none"` laisse les
+ * outils dans la requête. On les retire donc pour lui.
+ * Ailleurs on les garde, certaines API exigeant leur définition dès que
+ * l'historique contient des appels.
+ */
+export function finalStep(endpointAndModel: string): {
+  toolChoice: "none";
+  activeTools?: [];
+} {
+  return /deepseek/i.test(endpointAndModel)
+    ? { toolChoice: "none", activeTools: [] }
+    : { toolChoice: "none" };
+}
+
+/**
  * runDefaultAgent — rôle « default-chat ». Reproduit le comportement
  * historique de /api/chat : système prompt FR, outils connecteurs + MCP,
  * stopWhen multi-step. C'est l'agent par défaut du preset chat-simple
@@ -99,7 +116,7 @@ export async function runDefaultAgent(
   ctx: AgentContext
 ): Promise<AgentRunResult> {
   const key = await loadProviderKey(ctx.userId, def.providerKeyId);
-  const model = modelFromKey(key, def.modelOverride);
+  const model = await modelFromKey(key, def.modelOverride);
   const modelMessages = applyContextBudget(
     injectUntrustedContext(await convertToModelMessages(ctx.messages), ctx)
   );
@@ -147,7 +164,7 @@ export async function runDefaultAgent(
     stopWhen: stepCountIs(ctx.maxStepsOverride ?? 8),
     prepareStep: ({ stepNumber }) =>
       stepNumber >= (ctx.maxStepsOverride ?? 8) - 1
-        ? { toolChoice: "none" }
+        ? finalStep(`${key.baseUrl ?? ""} ${def.modelOverride ?? ""}`)
         : {},
     temperature: def.temperature ?? undefined,
     abortSignal: ctx.abortSignal,

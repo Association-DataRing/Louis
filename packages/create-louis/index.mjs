@@ -99,7 +99,7 @@ const PROVIDERS = [
   { type: "albert", label: "Albert (Etalab)", sovereignty: "FR", requiresBaseUrl: false, testBaseUrl: "https://albert.api.etalab.gouv.fr/v1", authStyle: "bearer", docsUrl: "https://albert.api.etalab.gouv.fr/" },
   { type: "anthropic", label: "Anthropic", sovereignty: "US", requiresBaseUrl: false, testBaseUrl: "https://api.anthropic.com/v1", authStyle: "x-api-key", docsUrl: "https://console.anthropic.com/settings/keys" },
   { type: "openai", label: "OpenAI", sovereignty: "US", requiresBaseUrl: false, testBaseUrl: "https://api.openai.com/v1", authStyle: "bearer", docsUrl: "https://platform.openai.com/api-keys" },
-  { type: "openai_compatible", label: "Endpoint OpenAI-compatible (Ollama, vLLM…)", sovereignty: "EU", requiresBaseUrl: true, testBaseUrl: null, authStyle: "bearer", docsUrl: "https://ollama.com/", baseUrlPlaceholder: "http://localhost:11434/v1" },
+  { type: "openai_compatible", label: "Endpoint OpenAI-compatible (Ollama, vLLM…)", sovereignty: "selon l'URL", requiresBaseUrl: true, testBaseUrl: null, authStyle: "bearer", docsUrl: "https://ollama.com/", baseUrlPlaceholder: "http://localhost:11434/v1" },
   { type: "openrouter", label: "OpenRouter", sovereignty: "US", requiresBaseUrl: false, testBaseUrl: "https://openrouter.ai/api/v1", authStyle: "bearer", docsUrl: "https://openrouter.ai/keys" },
 ];
 
@@ -135,7 +135,6 @@ const MODELS = {
     { id: "gpt-4o", label: "GPT-4o", hint: "Plus capable" },
   ],
   openai_compatible: [
-    { id: "gpt-3.5-turbo", label: "gpt-3.5-turbo (par défaut)" },
     { id: "llama3.1:8b", label: "Llama 3.1 8B (Ollama)" },
     { id: "mistral-small", label: "mistral-small (Ollama)" },
   ],
@@ -376,16 +375,21 @@ const ENV_KEY_VARS = {
 };
 const OLLAMA_URL = "http://localhost:11434/v1";
 
-/** Endpoint OpenAI-compatible local : renvoie les ids de modèles servis. */
-async function probeLocalEndpoint(baseUrl) {
+/** Endpoint OpenAI-compatible : renvoie les ids de modèles servis. */
+async function listEndpointModels(baseUrl, apiKey, timeoutMs = 1500) {
   try {
     const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 1500);
-    const res = await fetch(`${baseUrl}/models`, { signal: c.signal });
+    const t = setTimeout(() => c.abort(), timeoutMs);
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      signal: c.signal,
+    });
     clearTimeout(t);
     if (!res.ok) return null;
     const body = await res.json();
-    const ids = (body?.data || []).map((m) => m?.id).filter(Boolean);
+    const ids = (body?.data || [])
+      .map((m) => m?.id)
+      .filter((id) => id && !/embed|rerank|whisper|tts|\bbge\b|\bnomic\b/i.test(id));
     return ids.length ? ids : null;
   } catch {
     return null;
@@ -404,7 +408,7 @@ async function detectExisting() {
         varName,
       });
   }
-  const ids = await probeLocalEndpoint(OLLAMA_URL);
+  const ids = await listEndpointModels(OLLAMA_URL);
   if (ids)
     found.push({
       kind: "local",
@@ -911,6 +915,13 @@ async function main() {
   });
 }
 
+/** Installation non interactive : premier modèle réellement disponible. */
+async function defaultModel(meta, apiKey, baseUrl) {
+  if (meta.type !== "openai_compatible") return MODELS[meta.type]?.[0] || null;
+  const ids = await listEndpointModels(baseUrl, apiKey, 8000);
+  return ids ? { id: ids[0], label: ids[0], hint: "" } : null;
+}
+
 async function collectProvider(args, interactive) {
   const envType = conf(args.flags, "provider", "LOUIS_PROVIDER", "");
   const envKey = conf(args.flags, "provider-key", "LOUIS_PROVIDER_KEY", "");
@@ -925,7 +936,7 @@ async function collectProvider(args, interactive) {
     const envModel = conf(args.flags, "model", "LOUIS_MODEL", "");
     const model = envModel
       ? { id: envModel, label: envModel, hint: "" }
-      : MODELS[meta.type]?.[0] || null;
+      : await defaultModel(meta, envKey, envBase);
     return { type: meta.type, label: meta.label, apiKey: envKey, baseUrl: envBase, testStatus, model };
   }
 
@@ -944,7 +955,7 @@ async function collectProvider(args, interactive) {
           ? `Utiliser ${d.meta.label} — clé trouvée dans ${d.varName}`
           : `Utiliser Ollama détecté sur localhost:11434`,
       value: d,
-      hint: d.meta.sovereignty,
+      hint: d.kind === "local" ? "Local" : d.meta.sovereignty,
     })),
     { label: detected.length ? "Choisir un autre provider" : "Oui, choisir un provider", value: "yes" },
     { label: "Plus tard (dans le navigateur)", value: "no", hint: "à configurer après" },
@@ -991,7 +1002,12 @@ async function collectProvider(args, interactive) {
       apiKey,
       baseUrl,
       testStatus: status,
-      model: await collectModel(meta.type),
+      model: await collectModel(
+        meta.type,
+        meta.type === "openai_compatible"
+          ? await listEndpointModels(baseUrl, apiKey, 8000)
+          : null
+      ),
     };
   }
 }

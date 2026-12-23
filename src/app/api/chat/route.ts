@@ -107,11 +107,11 @@ export async function POST(req: Request) {
   const {
     messages: uiMessages,
     providerKeyId,
-    modelOverride,
     documentIds,
     projectId: projectIdFromBody,
     pipelineId,
   } = body;
+  const modelOverride = body.modelOverride || null;
   const isRegenerate = body.trigger === "regenerate-message";
   let conversationId = body.conversationId ?? null;
 
@@ -357,7 +357,7 @@ export async function POST(req: Request) {
         // Classification de slugs : on n'a pas besoin du gros modèle de la
         // conversation. On force le modèle PAR DÉFAUT de la clé (moins cher)
         // plutôt que l'override choisi par l'utilisateur (qui peut être un Opus).
-        const detectorModel = modelFromKey(
+        const detectorModel = await modelFromKey(
           await loadProviderKey(userId, providerKeyId),
           null
         );
@@ -736,7 +736,7 @@ export async function POST(req: Request) {
         memoryExtractionEnabled()
       ) {
         try {
-          const model = modelFromKey(
+          const model = await modelFromKey(
             await loadProviderKey(userId, providerKeyId),
             modelOverride ?? null
           );

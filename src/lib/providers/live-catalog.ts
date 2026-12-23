@@ -1,6 +1,6 @@
 import { tryDecrypt } from "@/lib/crypto";
 import type { ProviderKey } from "@/db/schema";
-import { MODEL_CATALOG } from "./models";
+import { DEFAULT_MODEL, MODEL_CATALOG } from "./models";
 
 /**
  * Représentation unifiée d'un modèle remonté depuis l'API d'un provider.
@@ -112,6 +112,24 @@ export async function fetchLiveModels(
   }
 }
 
+/** Un endpoint liste aussi ses modèles d'embedding, de reranking ou audio. */
+export function isChatModel(id: string): boolean {
+  return !/embed|rerank|whisper|tts|\bbge\b|\bnomic\b/i.test(id);
+}
+
+/** Modèle à utiliser quand l'utilisateur n'en a choisi aucun. */
+export async function resolveDefaultModel(key: ProviderKey): Promise<string> {
+  const known = DEFAULT_MODEL[key.type];
+  if (known) return known;
+  const model = (await fetchLiveModels(key)).find((m) => isChatModel(m.id));
+  if (!model) {
+    throw new LiveCatalogError(
+      "Cet endpoint n'expose aucun modèle de chat. Choisissez un modèle dans Paramètres > Modèles."
+    );
+  }
+  return model.id;
+}
+
 function trimSlash(s: string): string {
   return s.endsWith("/") ? s.slice(0, -1) : s;
 }
@@ -137,6 +155,8 @@ async function fetchOpenAiCompat(
       Accept: "application/json",
     },
     cache: "no-store",
+    // Appelé au rendu du chat : un endpoint éteint ne doit pas le figer.
+    signal: AbortSignal.timeout(5000),
   });
 
   if (!res.ok) {

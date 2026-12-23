@@ -55,7 +55,7 @@ export function NewReviewForm({
   const [name, setName] = useState("");
   const [providerKeyId, setProviderKeyId] = useState(providerKeys[0].id);
   const initialType = providerKeys[0].type;
-  const [modelId, setModelId] = useState(DEFAULT_MODEL[initialType]);
+  const [modelId, setModelId] = useState(DEFAULT_MODEL[initialType] ?? "");
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +64,7 @@ export function NewReviewForm({
   function changeProvider(nextId: string) {
     setProviderKeyId(nextId);
     const next = providerKeys.find((k) => k.id === nextId);
-    if (next) setModelId(DEFAULT_MODEL[next.type]);
+    if (next) setModelId(DEFAULT_MODEL[next.type] ?? "");
   }
 
   function updateColumn(i: number, patch: Partial<Column>) {
