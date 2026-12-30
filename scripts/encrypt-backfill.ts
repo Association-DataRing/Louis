@@ -6,12 +6,13 @@
  *
  * Chiffre les documents dont enc_dek IS NULL (= non encore chiffrés).
  * Écrit le ciphertext XChaCha20 sous une NOUVELLE clé S3, stocke les champs
- * enc_* en DB, supprime ensuite l'original (une coupure en route ne perd rien), et met extracted_text à null (le texte vit désormais dans
- * enc_extracted_text). Chiffre ensuite les aperçus PDF restés en clair.
+ * enc_* en DB (une coupure en route ne perd rien), et met extracted_text à null (le texte vit désormais dans
+ * enc_extracted_text). Chiffre ensuite les aperçus PDF restés en clair,
+ * puis supprime les originaux. Sort en code 1 s'il reste une erreur : relancer.
  */
 
 import "dotenv/config";
-import { and, asc, eq, gt, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, like, or } from "drizzle-orm";
 import { db } from "../src/db";
 import { documents } from "../src/db/schema";
 import { deleteObject, getObjectBytes, uploadObject } from "../src/lib/storage";
@@ -26,6 +27,8 @@ const args = process.argv.slice(2);
 const DRY_RUN = args.includes("--dry-run");
 const batchArg = args.find((a) => a.startsWith("--batch="));
 const BATCH = batchArg ? parseInt(batchArg.split("=")[1], 10) : 50;
+
+let failures = 0;
 
 async function run() {
   console.log(`[backfill] démarrage — dry-run=${DRY_RUN} batch=${BATCH}`);
@@ -101,12 +104,6 @@ async function run() {
               extractedText: null,
             })
             .where(eq(documents.id, doc.id));
-          await deleteObject(doc.storageKey).catch((err) =>
-            console.error(
-              `[backfill] original en clair non supprimé : ${doc.storageKey}`,
-              err
-            )
-          );
         }
 
         totalOk++;
@@ -120,6 +117,7 @@ async function run() {
     }
   }
 
+  failures += totalErr;
   console.log(
     `[backfill] terminé — ${totalOk} chiffrés, ${totalErr} erreurs${DRY_RUN ? " (DRY RUN — aucune modification)" : ""}`
   );
@@ -160,18 +158,49 @@ async function encryptPreviews() {
         .update(documents)
         .set({ previewStorageKey: newKey, previewNonce: enc.nonce })
         .where(eq(documents.id, doc.id));
-      await deleteObject(oldKey);
     } catch (err) {
       errors++;
       console.error(`[backfill] erreur aperçu ${doc.id}:`, err);
     }
   }
+  failures += errors;
   console.log(`[backfill] aperçus : ${docs.length - errors} chiffrés, ${errors} erreurs`);
+}
+
+/**
+ * Supprime les originaux en clair remplacés par une clé `.enc`. Refait sur tous
+ * les documents à chaque lancement (supprimer une clé absente est sans effet) :
+ * un original oublié par une coupure ou une panne finit par partir.
+ */
+async function deleteOriginals() {
+  if (DRY_RUN) return;
+  const docs = await db
+    .select({ file: documents.storageKey, preview: documents.previewStorageKey })
+    .from(documents)
+    .where(
+      and(
+        isNotNull(documents.encDek),
+        or(
+          like(documents.storageKey, "%.enc"),
+          like(documents.previewStorageKey, "%.enc")
+        )
+      )
+    );
+  for (const key of docs.flatMap((d) => [d.file, d.preview])) {
+    if (!key?.endsWith(".enc")) continue;
+    try {
+      await deleteObject(key.slice(0, -".enc".length));
+    } catch (err) {
+      failures++;
+      console.error(`[backfill] original en clair non supprimé (${key}) :`, err);
+    }
+  }
 }
 
 run()
   .then(encryptPreviews)
-  .then(() => process.exit(0))
+  .then(deleteOriginals)
+  .then(() => process.exit(failures > 0 ? 1 : 0))
   .catch((err) => {
     console.error("[backfill] fatal:", err);
     process.exit(1);
