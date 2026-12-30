@@ -1,7 +1,7 @@
-import { eq, inArray, or, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { documents, documentChunks, documentFolders } from "@/db/schema";
+import { documents, documentFolders } from "@/db/schema";
 import { uploadObject, deleteObject } from "@/lib/storage";
 import {
   extractText,
@@ -9,12 +9,7 @@ import {
   ScannedPdfError,
 } from "@/lib/extract";
 import { ocrPdf } from "@/lib/ocr";
-import { chunkText } from "@/lib/rag/chunk";
-import {
-  embeddingModelId,
-  embedTexts,
-  NoEmbeddingProviderError,
-} from "@/lib/rag/embed";
+import { reindexDocument } from "@/lib/rag/index-document";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import {
   userCanAccessDocument,
@@ -241,58 +236,14 @@ export async function POST(req: Request) {
 
   // Best-effort RAG indexation. Failures don't block the upload — the
   // document remains usable via system-prompt injection for small files.
-  // Les chunks restent en clair (ADR 0005 §9 option A).
-  let indexedChunks = 0;
-  let indexError: string | null = null;
-  if (plainExtractedText) {
-    try {
-      const chunks = chunkText(plainExtractedText);
-      if (chunks.length > 0) {
-        const embeddings = await embedTexts(userId, chunks);
-        await db.insert(documentChunks).values(
-          chunks.map((content, i) => ({
-            documentId: docId,
-            chunkIndex: i,
-            content,
-            embedding: embeddings[i],
-            embeddingModel: embeddingModelId(),
-          }))
-        );
-        indexedChunks = chunks.length;
-      }
-    } catch (err) {
-      if (err instanceof NoEmbeddingProviderError) {
-        indexError = "no_mistral_key";
-      } else {
-        indexError = err instanceof Error ? err.message : "embedding_failed";
-      }
-    }
-  }
-
-  // R7 : purge les chunks des versions OBSOLÈTES de la famille. Sans cela,
-  // ragSearch (qui interroge tous les documents du user) pouvait citer le
-  // texte d'une v1 remplacée à la place de la v2 courante — un bug de
-  // correction, pas qu'un détail. On ne supprime QUE les chunks : les rows
-  // documents (historique des versions) restent intactes.
-  if (replacesId && parentDocumentId) {
-    const familyDocs = await db
-      .select({ id: documents.id })
-      .from(documents)
-      .where(
-        or(
-          eq(documents.id, parentDocumentId),
-          eq(documents.parentDocumentId, parentDocumentId)
-        )
-      );
-    const staleIds = familyDocs
-      .map((d) => d.id)
-      .filter((id) => id !== docId);
-    if (staleIds.length > 0) {
-      await db
-        .delete(documentChunks)
-        .where(inArray(documentChunks.documentId, staleIds));
-    }
-  }
+  // Les chunks restent en clair (ADR 0005 §9 option A). R7 : remplace aussi
+  // l'index des versions antérieures, seulement si celle-ci est indexée.
+  const indexing = await reindexDocument(userId, docId);
+  const indexedChunks = indexing.ok ? indexing.chunks : 0;
+  const indexError =
+    indexing.ok || indexing.reason === "no_text"
+      ? null
+      : indexing.message ?? indexing.reason;
 
   return Response.json({
     id: docId,

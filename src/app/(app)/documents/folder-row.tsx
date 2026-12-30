@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import {
   IconDots,
   IconFolder,
@@ -54,8 +55,9 @@ export function FolderRow({
 
   function handleDelete() {
     startTransition(async () => {
-      await deleteFolder(folder.id);
+      const { ok } = await deleteFolder(folder.id);
       setDeleteOpen(false);
+      if (!ok) toast.error(t("deleteRefused"));
       router.refresh();
     });
   }

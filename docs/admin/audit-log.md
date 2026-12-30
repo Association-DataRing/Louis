@@ -13,13 +13,18 @@ Append-only. Visible sur **`/admin/audit`** (les 200 dernières entrées).
 | `user.disable` / `user.enable` | Désactivation / réactivation | acteur, cible |
 | `user.delete` | Suppression de compte | acteur, cible |
 | `user.role` | Changement de rôle | acteur, cible, nouveau rôle |
+| `user.password.reset` | Mot de passe réinitialisé par un admin | acteur, cible |
+| `user.totp.reset` | 2FA retirée par un admin | acteur, cible |
+| `user.transfer` | Données partagées d'un compte données à un autre | acteur, cible, destinataire, projets, nombre de documents |
+| `project.member.add` / `project.member.remove` | Ajout / retrait d'un collaborateur | acteur, projet, email du collaborateur |
+| `project.admin.access` | Page d'un projet ou conversation du projet ouverte par un admin ni propriétaire ni membre | acteur, projet |
 | `provider.add` | Ajout d'une clé provider | acteur, `type:label` |
 | `provider.delete` | Suppression d'une clé provider | acteur, `type:label` |
 | `provider.toggle` | Activation / désactivation | acteur, `type:label`, nouvel état |
 | `connector.add` | Ajout d'un connecteur (PISTE / Pappers) | acteur, `type:label` |
 | `connector.delete` | Suppression d'un connecteur | acteur, `type:label` |
 | `doc.delete` | Suppression d'un document | acteur, filename |
-| `cabinet.update` | Modification de la config cabinet (nom, footer, mention légale) | acteur |
+| `cabinet.update` | Modification de la config cabinet | acteur, exécution de code, durée de conservation |
 
 ## Schéma de la table
 

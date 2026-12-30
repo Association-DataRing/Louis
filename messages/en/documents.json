@@ -17,7 +17,8 @@
     "rename": "Rename",
     "delete": "Delete",
     "deleteTitle": "Delete this folder?",
-    "deleteDescription": "{count, plural, =0 {“{name}” will be deleted. All the documents it contains will move back to the root — they are not lost.} one {“{name}” will be deleted along with its # subfolder. All the documents it contains (including those in subfolders) will move back to the root — they are not lost.} other {“{name}” will be deleted along with its # subfolders. All the documents it contains (including those in subfolders) will move back to the root — they are not lost.}}"
+    "deleteDescription": "{count, plural, =0 {“{name}” will be deleted. All the documents it contains will move back to the root, they are not lost.} one {“{name}” will be deleted along with its # subfolder. All the documents it contains (including those in subfolders) will move back to the root, they are not lost.} other {“{name}” will be deleted along with its # subfolders. All the documents it contains (including those in subfolders) will move back to the root, they are not lost.}}",
+    "deleteRefused": "This folder belongs to a project, or contains one. Delete the project first."
   },
   "newFolder": {
     "trigger": "New folder",

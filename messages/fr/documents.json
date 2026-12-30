@@ -17,7 +17,8 @@
     "rename": "Renommer",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer ce dossier ?",
-    "deleteDescription": "{count, plural, =0 {« {name} » sera supprimé. Tous les documents qu'il contient remonteront à la racine — ils ne sont pas perdus.} one {« {name} » sera supprimé ainsi que son # sous-dossier. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront à la racine — ils ne sont pas perdus.} other {« {name} » sera supprimé ainsi que ses # sous-dossiers. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront à la racine — ils ne sont pas perdus.}}"
+    "deleteDescription": "{count, plural, =0 {« {name} » sera supprimé. Tous les documents qu'il contient remonteront à la racine, ils ne sont pas perdus.} one {« {name} » sera supprimé ainsi que son # sous-dossier. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront à la racine, ils ne sont pas perdus.} other {« {name} » sera supprimé ainsi que ses # sous-dossiers. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront à la racine, ils ne sont pas perdus.}}",
+    "deleteRefused": "Ce dossier est celui d'un projet, ou en contient un. Supprimez d'abord le projet."
   },
   "newFolder": {
     "trigger": "Nouveau dossier",

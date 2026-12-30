@@ -5,19 +5,29 @@ import { and, eq, inArray, isNotNull, not, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
-import { documents, documentFolders, documentChunks } from "@/db/schema";
-import { deleteObject } from "@/lib/storage";
+import {
+  documents,
+  documentFolders,
+  documentChunks,
+  projects,
+} from "@/db/schema";
+import { deleteDocumentFiles } from "@/lib/document-files";
 import { recordAudit } from "@/lib/audit";
-import { log } from "@/lib/log";
 import { isStaleEmbedding } from "@/lib/rag/embed";
-import { reindexDocument, type ReindexResult } from "@/lib/rag/index-document";
+import {
+  isLatestVersion,
+  reindexDocument,
+  type ReindexResult,
+} from "@/lib/rag/index-document";
 import { reindexUserMessages } from "@/lib/rag/message-search";
 import { diffLines, collapseDiff, type DisplayOp } from "@/lib/diff/line-diff";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import {
+  accessibleProjectIds,
   userCanAccessDocument,
   userCanAccessFolder,
 } from "@/lib/projects/access";
+import { buildChildrenMap, collectSubtree } from "@/lib/projects/scope";
 
 export async function deleteDocument(id: string): Promise<void> {
   const userId = await requireUserId();
@@ -65,18 +75,7 @@ export async function deleteDocument(id: string): Promise<void> {
     )
   );
 
-  // La base fait foi : un fichier déjà absent ou un stockage en panne ne
-  // bloque pas la suppression, mais laisse une trace.
-  const keys = removed
-    .flatMap((d) => [d.storageKey, d.previewStorageKey])
-    .filter((k): k is string => k !== null);
-  for (const r of await Promise.allSettled(keys.map((k) => deleteObject(k)))) {
-    if (r.status === "rejected") {
-      log.warn("documents", "fichier non supprimé du stockage", {
-        error: r.reason instanceof Error ? r.reason.message : r.reason,
-      });
-    }
-  }
+  await deleteDocumentFiles(removed);
 
   await recordAudit({
     userId,
@@ -99,7 +98,7 @@ export async function reindexDocumentAction(
   return result;
 }
 
-/** R6 : réindexe les documents de l'utilisateur.
+/** R6 : réindexe les documents de l'utilisateur, dans leur dernière version.
  * Par défaut (`onlyUnindexed: true`), ignore les documents déjà indexés
  * avec le modèle d'embedding en vigueur. `onlyUnindexed: false` force la
  * ré-indexation complète. Les conversations de projet suivent. */
@@ -121,6 +120,7 @@ export async function reindexAllDocumentsAction(
     .where(
       and(
         eq(documents.userId, userId),
+        isLatestVersion(),
         or(
           isNotNull(documents.extractedText),
           isNotNull(documents.encExtractedText)
@@ -222,13 +222,42 @@ export async function renameFolder(
 /**
  * Supprime un dossier. ON DELETE CASCADE supprime aussi les sous-dossiers ;
  * les documents qu'il contenait passent à folderId = NULL (ON DELETE SET
- * NULL) — ils remontent à la racine, jamais perdus.
+ * NULL) : ils remontent à la racine, jamais perdus. Chez un autre (projet
+ * partagé), ils remontent au dossier parent, pour rester dans le projet.
+ *
+ * Refusé si le dossier contient la racine d'un projet, ou l'est : le projet
+ * perdrait tous ses documents.
  */
-export async function deleteFolder(id: string): Promise<void> {
+export async function deleteFolder(id: string): Promise<{ ok: boolean }> {
   const userId = await requireUserId();
-  if (!(await userCanAccessFolder(userId, id))) return;
-  await db.delete(documentFolders).where(eq(documentFolders.id, id));
+  if (!(await userCanAccessFolder(userId, id))) return { ok: false };
+  const folders = await db
+    .select({
+      id: documentFolders.id,
+      parentFolderId: documentFolders.parentFolderId,
+      ownerId: documentFolders.userId,
+    })
+    .from(documentFolders);
+  const subtree = collectSubtree(id, buildChildrenMap(folders));
+  const [rooted] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(inArray(projects.folderId, subtree))
+    .limit(1);
+  if (rooted) return { ok: false };
+
+  const folder = folders.find((f) => f.id === id);
+  await db.transaction(async (tx) => {
+    if (folder && folder.ownerId !== userId) {
+      await tx
+        .update(documents)
+        .set({ folderId: folder.parentFolderId })
+        .where(inArray(documents.folderId, subtree));
+    }
+    await tx.delete(documentFolders).where(eq(documentFolders.id, id));
+  });
   revalidatePath("/documents");
+  return { ok: true };
 }
 
 export async function moveDocumentToFolder(
@@ -242,6 +271,21 @@ export async function moveDocumentToFolder(
   if (!(await userCanAccessDocument(userId, documentId))) return { ok: false };
   if (folderId && !(await userCanAccessFolder(userId, folderId))) {
     return { ok: false };
+  }
+
+  // Le document d'un autre ne sort pas du projet qui y donne accès.
+  const [doc] = await db
+    .select({ ownerId: documents.userId, folderId: documents.folderId })
+    .from(documents)
+    .where(eq(documents.id, documentId))
+    .limit(1);
+  if (!doc) return { ok: false };
+  if (doc.ownerId !== userId) {
+    const [from, to] = await Promise.all([
+      accessibleProjectIds(userId, doc.folderId),
+      accessibleProjectIds(userId, folderId),
+    ]);
+    if (!from.some((id) => to.includes(id))) return { ok: false };
   }
 
   await db

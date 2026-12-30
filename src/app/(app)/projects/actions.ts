@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
+import { recordAudit } from "@/lib/audit";
 import {
   projects,
   projectMembers,
@@ -160,7 +161,7 @@ export async function addProjectCollaborator(
   }
 
   const [target] = await db
-    .select({ id: users.id, isActive: users.isActive })
+    .select({ email: users.email, isActive: users.isActive })
     .from(users)
     .where(eq(users.id, collaboratorUserId))
     .limit(1);
@@ -168,12 +169,21 @@ export async function addProjectCollaborator(
     return { ok: false, error: "Utilisateur introuvable ou désactivé." };
   }
 
-  await db
+  const [added] = await db
     .insert(projectMembers)
     .values({ projectId, userId: collaboratorUserId, addedBy: userId })
     .onConflictDoNothing({
       target: [projectMembers.projectId, projectMembers.userId],
+    })
+    .returning({ id: projectMembers.id });
+  if (added) {
+    await recordAudit({
+      userId,
+      action: "project.member.add",
+      target: access.projectName,
+      meta: { projectId, member: target.email },
     });
+  }
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
@@ -195,14 +205,28 @@ export async function removeProjectCollaborator(
     return { ok: false, error: "Réservé au propriétaire ou à un administrateur." };
   }
 
-  await db
+  const [removed] = await db
     .delete(projectMembers)
     .where(
       and(
         eq(projectMembers.projectId, projectId),
         eq(projectMembers.userId, collaboratorUserId)
       )
-    );
+    )
+    .returning({ id: projectMembers.id });
+  if (removed) {
+    const [member] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, collaboratorUserId))
+      .limit(1);
+    await recordAudit({
+      userId,
+      action: "project.member.remove",
+      target: access.projectName,
+      meta: { projectId, member: member?.email },
+    });
+  }
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);

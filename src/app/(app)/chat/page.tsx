@@ -17,6 +17,7 @@ import {
 } from "@/db/schema";
 import { seedPresetsForUser } from "@/lib/orchestrator";
 import {
+  auditAdminAccess,
   listSharedDocumentIds,
   resolveProjectAccess,
 } from "@/lib/projects/access";
@@ -55,6 +56,7 @@ export default async function ChatPage({
     // conversation rattachée.
     const access = await resolveProjectAccess(userId, projectIdFromUrl);
     if (access) {
+      await auditAdminAccess(userId, access);
       const [proj] = await db
         .select({ id: projects.id, name: projects.name })
         .from(projects)
@@ -221,6 +223,7 @@ export default async function ChatPage({
         ? await resolveProjectAccess(userId, conv.projectId)
         : null;
       if (!access) redirect("/chat");
+      await auditAdminAccess(userId, access);
     }
     if (conv.providerKeyId && activeKeys.some((k) => k.id === conv.providerKeyId)) {
       initialProviderKeyId = conv.providerKeyId;
