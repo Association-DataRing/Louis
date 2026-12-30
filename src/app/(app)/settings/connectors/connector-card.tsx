@@ -256,14 +256,14 @@ export function ConnectorCard({ type, keys }: Props) {
             ))}
             {meta.comingSoon && meta.comingSoon.length > 0 && (
               <>
-                <span className="text-[10px] text-muted-foreground/70 ml-1">
+                <span className="text-[10px] text-muted-foreground ml-1">
                   {t("card.comingSoon")}
                 </span>
                 {meta.comingSoon.map((u) => (
                   <Badge
                     key={u}
                     variant="outline"
-                    className="text-[10px] border-dashed text-muted-foreground/60"
+                    className="text-[10px] border-dashed text-muted-foreground"
                   >
                     {u}
                   </Badge>
@@ -273,7 +273,7 @@ export function ConnectorCard({ type, keys }: Props) {
           </div>
 
           {isConfigured && (
-            <p className="text-[11px] text-muted-foreground/80 truncate">
+            <p className="text-[11px] text-muted-foreground truncate">
               <span className="font-mono">••••</span>{" "}
               <span className="font-medium text-foreground/80">
                 {primary.label}
@@ -389,12 +389,12 @@ export function ConnectorCard({ type, keys }: Props) {
               ))}
               {meta.comingSoon && meta.comingSoon.length > 0 && (
                 <>
-                  <span className="text-muted-foreground/70">{t("card.comingSoon")}</span>
+                  <span className="text-muted-foreground">{t("card.comingSoon")}</span>
                   {meta.comingSoon.map((u) => (
                     <Badge
                       key={u}
                       variant="outline"
-                      className="text-[10px] border-dashed text-muted-foreground/60"
+                      className="text-[10px] border-dashed text-muted-foreground"
                     >
                       {u}
                     </Badge>

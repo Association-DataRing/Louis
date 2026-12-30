@@ -39,7 +39,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   CutoutCard,
-  CutoutCardAction,
   CutoutCardContent,
   CutoutCardInsetLabel,
   CutoutCardMedia,
@@ -116,19 +115,7 @@ export function ProviderCard({ type, keys }: Props) {
   return (
     <>
       <CutoutCard
-        className={cn(cutoutCardSurfaceClassName, "flex flex-col")}
-        role="button"
-        tabIndex={0}
-        onClick={openDialog}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            openDialog();
-          }
-        }}
-        aria-label={t(isConfigured ? "card.editLabel" : "card.configureLabel", {
-          label: meta.label,
-        })}
+        className={cn(cutoutCardSurfaceClassName, "flex cursor-default flex-col")}
       >
         <CutoutCardMedia
           className="relative h-44 w-full"
@@ -163,7 +150,6 @@ export function ProviderCard({ type, keys }: Props) {
           {isConfigured && (
             <CutoutCardPin
               className="right-3 top-3 flex items-center gap-2 rounded-full bg-card/85 px-2.5 py-1 backdrop-blur-sm"
-              onClick={(e) => e.stopPropagation()}
             >
               <span className="text-[10px] font-medium text-card-foreground/80">
                 {primary.isActive ? t("status.active") : t("status.inactive")}
@@ -223,7 +209,6 @@ export function ProviderCard({ type, keys }: Props) {
                 rel="noopener noreferrer"
                 className="text-muted-foreground hover:text-foreground transition-colors"
                 aria-label={t("card.docsAria")}
-                onClick={(e) => e.stopPropagation()}
               >
                 <IconExternalLink className="size-3.5" />
               </a>
@@ -234,7 +219,6 @@ export function ProviderCard({ type, keys }: Props) {
                   className="-mt-1 -mr-1 size-7 inline-flex shrink-0 items-center justify-center rounded-md border border-border hover:bg-accent transition-colors disabled:opacity-50"
                   aria-label={t("card.actionsAria")}
                   disabled={pending}
-                  onClick={(e) => e.stopPropagation()}
                 >
                   <IconDots className="size-3.5" />
                 </DropdownMenuTrigger>
@@ -287,7 +271,7 @@ export function ProviderCard({ type, keys }: Props) {
           </p>
 
           {isConfigured && (
-            <p className="text-[11px] text-muted-foreground/80 truncate">
+            <p className="text-[11px] text-muted-foreground truncate">
               <span className="font-mono">••••</span>{" "}
               <span className="font-medium text-foreground/80">
                 {primary.label}
@@ -295,18 +279,24 @@ export function ProviderCard({ type, keys }: Props) {
             </p>
           )}
 
+          <div className="mt-auto pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openDialog}
+              aria-label={t(
+                isConfigured ? "card.editLabel" : "card.configureLabel",
+                { label: meta.label }
+              )}
+            >
+              <IconKey className="size-3.5" />
+              {isConfigured ? t("card.edit") : t("card.configure")}
+            </Button>
+          </div>
         </CutoutCardContent>
-
-        {/* Reveal-on-hover CTA */}
-        <CutoutCardAction className="right-5 bottom-5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-primary-foreground shadow-sm">
-            <IconKey className="size-3" />
-            {isConfigured ? t("card.edit") : t("card.configure")}
-          </span>
-        </CutoutCardAction>
       </CutoutCard>
 
-      {/* Dialog config / edit — rendered outside CutoutCard so card click doesn't bubble */}
+      {/* Dialog config / edit */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>

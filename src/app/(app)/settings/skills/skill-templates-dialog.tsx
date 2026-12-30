@@ -101,7 +101,7 @@ export function SkillTemplatesDialog({ templates }: Props) {
                   <p className="mt-1 text-xs text-muted-foreground">
                     {tpl.description}
                   </p>
-                  <p className="mt-1.5 text-[11px] text-muted-foreground/80 italic">
+                  <p className="mt-1.5 text-[11px] text-muted-foreground italic">
                     <span className="not-italic font-medium">
                       {t("templates.triggerLabel")}
                     </span>{" "}
