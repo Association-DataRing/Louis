@@ -19,6 +19,7 @@ import {
 import { applyContextBudget } from "../context-budget";
 import { applyCachedSystem } from "../provider-tuning";
 import { modelIdOf } from "@/lib/usage/record";
+import { meterUsage } from "./usage-meter";
 import type {
   AgentContext,
   AgentDefinition,
@@ -139,8 +140,11 @@ export function concludeAtLastStep(opts: {
     messages?: ModelMessage[];
   } => {
     if (stepNumber < opts.maxSteps - 1) return {};
+    const final = finalStep(opts.endpointAndModel);
+    // Un seul pas en tout (relecteur) : rien n'a été cherché, rien à conclure.
+    if (stepNumber === 0) return final;
     return {
-      ...finalStep(opts.endpointAndModel),
+      ...final,
       // Système en cache (Anthropic, cf. applyCachedSystem) : il est le premier
       // message, on ajoute la consigne juste après pour garder le cache.
       ...(opts.system === undefined
@@ -218,6 +222,13 @@ export async function runDefaultAgent(
   const modelId = modelIdOf(model);
   const maxSteps = ctx.maxStepsOverride ?? 8;
 
+  const meter = meterUsage(ctx, modelId, cached.system);
+  const conclude = concludeAtLastStep({
+    maxSteps,
+    endpointAndModel: `${key.baseUrl ?? ""} ${modelId}`,
+    system: cached.system,
+  });
+
   const stream = streamText({
     model,
     system: cached.system,
@@ -229,12 +240,11 @@ export async function runDefaultAgent(
     // pas autorisé, on retire les outils pour forcer une vraie conclusion
     // plutôt qu'un appel d'outil tronqué.
     stopWhen: stepCountIs(maxSteps),
-    prepareStep: concludeAtLastStep({
-      maxSteps,
-      endpointAndModel: `${key.baseUrl ?? ""} ${modelId}`,
-      system: cached.system,
-    }),
-    onStepFinish: ({ usage }) => ctx.onUsage?.({ modelId, ...usage }),
+    prepareStep: (step) => {
+      meter.stepStarts(step.messages);
+      return conclude(step);
+    },
+    ...meter.callbacks,
     temperature: def.temperature ?? undefined,
     abortSignal: ctx.abortSignal,
   });

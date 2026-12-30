@@ -22,7 +22,7 @@ import { log } from "@/lib/log";
 import { resolveContextBudgetTokens } from "@/lib/orchestrator/context-budget";
 import { readInSegments, splitSegments } from "@/lib/tabular/segments";
 import { getQuotaExceeded, QUOTA_MESSAGE } from "@/lib/usage/quota";
-import { modelIdOf, recordUsage } from "@/lib/usage/record";
+import { modelIdOf, recordFailedUsage, recordUsage } from "@/lib/usage/record";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import { nanoid } from "nanoid";
 
@@ -490,21 +490,6 @@ async function processReviewRows({
         const index = cursor++;
         if (index >= rows.length) return;
         await extractRow({ userId, model, columns, row: rows[index] });
-        // Les lignes en file sont « running » depuis le lancement : sans ce
-        // signe de vie, elles paraîtraient abandonnées au bout de 5 minutes et
-        // pourraient être relancées en double.
-        const waiting = rows.slice(cursor).map((r) => r.id);
-        if (waiting.length > 0) {
-          await db
-            .update(tabularReviewRows)
-            .set({ updatedAt: new Date() })
-            .where(
-              and(
-                inArray(tabularReviewRows.id, waiting),
-                eq(tabularReviewRows.status, "running")
-              )
-            );
-        }
         // Touche très ponctuelle de revalidation — pas à chaque ligne, pour
         // limiter le bruit serveur si la concurrency est élevée.
         if (index % EXTRACTION_CONCURRENCY === 0) {
@@ -514,7 +499,29 @@ async function processReviewRows({
     }
   );
 
-  await Promise.all(workers);
+  // Signe de vie : sans lui, une ligne en file ou un long document lu par un
+  // modèle local passerait pour abandonné au bout de 5 minutes, et serait relancé
+  // en double.
+  const heartbeat = setInterval(() => {
+    db.update(tabularReviewRows)
+      .set({ updatedAt: new Date() })
+      .where(
+        and(
+          inArray(tabularReviewRows.id, rows.map((r) => r.id)),
+          eq(tabularReviewRows.status, "running")
+        )
+      )
+      .catch((err) =>
+        log.warn("tabular-reviews", "heartbeat failed", {
+          error: err instanceof Error ? err.message : err,
+        })
+      );
+  }, 60_000);
+  try {
+    await Promise.all(workers);
+  } finally {
+    clearInterval(heartbeat);
+  }
   revalidatePath(`/tabular-reviews/${reviewId}`);
 }
 
@@ -615,6 +622,7 @@ async function extractRow({
       })
       .where(eq(tabularReviewRows.id, row.id));
   } catch (err) {
+    await recordFailedUsage(userId, "tabular", model, err);
     const msg = err instanceof Error ? err.message : "Erreur inconnue";
     await db
       .update(tabularReviewRows)

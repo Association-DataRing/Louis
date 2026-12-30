@@ -2,7 +2,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import type { LanguageModel } from "ai";
 import { db } from "@/db";
-import { modelIdOf, recordUsage } from "@/lib/usage/record";
+import { modelIdOf, recordFailedUsage, recordUsage } from "@/lib/usage/record";
 import { projectMemories, MEMORY_CATEGORIES } from "@/db/schema";
 
 const schema = z.object({
@@ -63,7 +63,8 @@ export async function extractAndStoreMemories(args: {
         status: "pending" as const,
       }))
     );
-  } catch {
+  } catch (err) {
     // best-effort : extraction silencieuse
+    await recordFailedUsage(userId, "memory", model, err);
   }
 }

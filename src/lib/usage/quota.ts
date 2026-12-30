@@ -11,6 +11,30 @@ function currentMonthStart(now: Date = new Date()): Date {
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
+/** Réponses antérieures à la première écriture du registre. */
+const beforeLedger = and(
+  eq(messages.role, "assistant"),
+  sql`${messages.createdAt} < coalesce((select min(created_at) from usage_events), 'infinity')`
+);
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Recopie dans le registre la consommation qui n'est que dans les messages. À
+ * faire avant de changer le propriétaire d'une conversation : sinon le nouveau
+ * hérite de la dépense de l'ancien. Sans effet la seconde fois.
+ */
+export async function sealLegacyUsage(tx: Tx): Promise<void> {
+  await tx.execute(sql`
+    insert into usage_events (user_id, source, model_id, input_tokens, output_tokens, created_at)
+    select ${conversations.userId}, 'chat', ${messages.modelId},
+           coalesce(${messages.inputTokens}, 0), coalesce(${messages.outputTokens}, 0), ${messages.createdAt}
+    from ${messages} inner join ${conversations} on ${conversations.id} = ${messages.conversationId}
+    where ${beforeLedger}
+      and (${messages.inputTokens} > 0 or ${messages.outputTokens} > 0)
+  `);
+}
+
 /**
  * Consommation, une ligne par appel. SOURCE UNIQUE du blocage 402 ET des
  * montants affichés (page usage, dashboard, admin), pour qu'ils concordent.
@@ -44,10 +68,9 @@ export async function usageRows(filter: { userId?: string; since?: Date }) {
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .where(
         and(
-          eq(messages.role, "assistant"),
+          beforeLedger,
           userId ? eq(conversations.userId, userId) : undefined,
-          since ? gte(messages.createdAt, since) : undefined,
-          sql`${messages.createdAt} < coalesce((select min(created_at) from usage_events), 'infinity')`
+          since ? gte(messages.createdAt, since) : undefined
         )
       ),
   ]);

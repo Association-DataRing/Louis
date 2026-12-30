@@ -215,8 +215,10 @@ export default async function ChatPage({
     }
     if (conv.providerKeyId && activeKeys.some((k) => k.id === conv.providerKeyId)) {
       initialProviderKeyId = conv.providerKeyId;
+      // Le modèle va avec sa clé : celui d'un collègue, ou d'une clé supprimée,
+      // partirait chez un fournisseur qui ne le connaît pas.
+      initialModelId = conv.modelId;
     }
-    initialModelId = conv.modelId;
     initialPipelineId = conv.pipelineId;
     if (conv.projectId) {
       const [p] = await db

@@ -166,20 +166,22 @@ export async function editUserMessageAndTrim(
  *    conv a été rechargée depuis la DB (vrais IDs). Pendant la session
  *    courante les IDs côté client viennent de l'AI SDK et ne matchent pas →
  *    on retombe alors sur `upToCount`.
- *  - `upToCount` : nombre de messages (depuis le début) à recopier. Fallback
- *    robuste, basé sur la position dans le fil.
+ *  - `questionId` : id en base de la question du tour, connu dès l'envoi. La
+ *    coupe se fait après sa réponse. Une réponse arrêtée reste à l'écran sans
+ *    être en base, donc compter les messages affichés ne suffit pas.
+ *  - `upToCount` : nombre de messages (depuis le début) à recopier, en dernier
+ *    recours.
  *  - sans option : fork complet de la conversation.
  *
- * Fork « léger » : seuls role + content (+ modelId) sont copiés. Les parts
- * (tool calls, reasoning), pièces jointes et compteurs de tokens ne sont pas
- * dupliqués — le texte reste, le contexte envoyé au LLM aussi. Projet, clé
+ * Les compteurs de tokens ne sont pas copiés (la dépense n'a eu lieu qu'une
+ * fois), le reste l'est : une réponse peut n'être qu'un document. Projet, clé
  * provider et modèle de la conversation sont conservés pour rester dans le
  * même contexte de travail. Les `createdAt` d'origine sont préservés pour
  * garantir l'ordre du fil dans le fork.
  */
 export async function forkConversation(
   sourceId: string,
-  options?: { upToMessageId?: string; upToCount?: number }
+  options?: { upToMessageId?: string; questionId?: string; upToCount?: number }
 ): Promise<{ ok: true; id: string } | { ok: false; error: ActionError }> {
   const userId = await requireUserId();
 
@@ -203,6 +205,8 @@ export async function forkConversation(
       id: messages.id,
       role: messages.role,
       content: messages.content,
+      parts: messages.parts,
+      metadata: messages.metadata,
       modelId: messages.modelId,
       createdAt: messages.createdAt,
     })
@@ -211,13 +215,13 @@ export async function forkConversation(
     .orderBy(asc(messages.createdAt));
 
   // Combien de messages recopier, depuis le début du fil.
-  let cut = all.length;
-  if (options?.upToMessageId) {
-    const idx = all.findIndex((m) => m.id === options.upToMessageId);
-    if (idx >= 0) cut = idx + 1;
-    else if (typeof options.upToCount === "number") cut = options.upToCount;
-  } else if (typeof options?.upToCount === "number") {
-    cut = options.upToCount;
+  let cut = options?.upToCount ?? all.length;
+  const target = all.findIndex((m) => m.id === options?.upToMessageId);
+  const question = all.findIndex((m) => m.id === options?.questionId);
+  if (target >= 0) cut = target + 1;
+  else if (question >= 0) {
+    const next = all.findIndex((m, i) => i > question && m.role === "user");
+    cut = next >= 0 ? next : all.length;
   }
   cut = Math.max(0, Math.min(cut, all.length));
   const slice = all.slice(0, cut);
@@ -244,6 +248,8 @@ export async function forkConversation(
           conversationId: created.id,
           role: m.role,
           content: m.content,
+          parts: m.parts,
+          metadata: m.metadata,
           modelId: m.modelId,
           createdAt: m.createdAt,
         }))

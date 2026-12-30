@@ -90,14 +90,14 @@
 | Audit log — infrastructure | 🟢 | `schema/audit-log.ts`, `lib/audit.ts:recordAudit`, `admin/audit/page.tsx` | Table + helper + page lecture |
 | Audit log — wiring user.* (create/update/disable/delete) | 🟢 | `admin/users/actions.ts` | 4 appels `recordAudit` |
 | Audit log : provider.*, connector.*, mcp.*, doc.*, cabinet.update, auth.* | 🟢 | `recordAudit` dans les actions serveur et `auth/index.ts` | Liste des actions : `admin/audit-log.md` |
-| Rate-limit Redis (chat, upload, connexion, 2FA) | 🟢 | `lib/rate-limit.ts` | Par utilisateur, IP ou compte. Si Redis est arrêté, les requêtes passent (avec un avertissement dans les logs) |
+| Rate-limit Redis (chat, upload, connexion, 2FA) | 🟢 | `lib/rate-limit.ts` | Par utilisateur, IP ou compte. Si Redis est arrêté, le comptage se fait en mémoire avec les mêmes plafonds (avertissement dans les logs) |
 | Smoke tests E2E Playwright (11 routes) | 🟢 | `tests/e2e/{auth,chat,navigation}.spec.ts` | |
 | CI lint + build avec placeholders | 🟢 | `.github/workflows/ci.yml` | |
 | SSL Postgres strict en prod | 🟢 | `db/index.ts` | Certificats validés dès que SSL est actif, sauf `DATABASE_SSL_REJECT_UNAUTHORIZED=false` |
 | Headers HTTP sécu (CSP, HSTS, X-Frame, X-Content-Type) | 🟡 | `src/proxy.ts` | Présents partout. La CSP autorise encore les scripts inline |
 | Sanitization filename avant S3 key | 🟢 | `api/documents/upload/route.ts` | |
 | Sauvegarde et restauration (base, documents, `.env`) | 🟢 | `packages/create-louis/{backup,restore}.sh` | Installation Docker. Livrés par l'installeur, cf. `admin/backups.md` |
-| Purge des conversations inactives (RGPD) | 🟡 | `api/cron/retention/route.ts`, service `cron` | Pas d'écran : durée à régler en base, cf. `configuration/env-vars.md` |
+| Purge des conversations inactives (RGPD) | 🟡 | `api/cron/retention/route.ts`, service `cron` | Durée réglable dans `/admin/cabinet`, cf. `configuration/env-vars.md` |
 
 ## Génération de documents
 

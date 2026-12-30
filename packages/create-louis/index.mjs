@@ -622,8 +622,8 @@ function writeEnvFile(envPath, cfg) {
     lines.push("LOUIS_VERSION=" + cfg.version);
   if (cfg.embedding?.baseUrl) {
     lines.push("LOUIS_EMBEDDING_BASE_URL=" + toContainerUrl(cfg.embedding.baseUrl));
-    lines.push("LOUIS_EMBEDDING_MODEL=" + (cfg.embedding.model || ""));
-    lines.push("LOUIS_EMBEDDING_API_KEY=" + (cfg.embedding.apiKey || ""));
+    lines.push("LOUIS_EMBEDDING_MODEL=" + envQuote(cfg.embedding.model || ""));
+    lines.push("LOUIS_EMBEDDING_API_KEY=" + envQuote(cfg.embedding.apiKey || ""));
   }
   if (cfg.ssrfStrict) lines.push("LOUIS_SSRF_STRICT=1");
   writeFileSync(envPath, lines.join("\n") + "\n", { mode: 0o600 });
@@ -782,11 +782,19 @@ async function fetchRelease(installDir, repoRaw, version) {
 }
 
 // ── Ensemencement admin + clé provider via l'image « migrate » ───────────────
-function readEnvValue(envPath, key) {
+/** Valeur telle qu'écrite, guillemets et commentaire compris. */
+function readRawEnvValue(envPath, key) {
   const line = readFileSync(envPath, "utf8")
     .split("\n")
     .find((l) => l.startsWith(key + "="));
   return line ? line.slice(key.length + 1) : "";
+}
+
+/** Valeur telle que Compose la lit : `"0.3.0"` et `0.3.0 # figée` donnent 0.3.0. */
+function readEnvValue(envPath, key) {
+  const raw = readRawEnvValue(envPath, key).trim();
+  const quoted = raw.match(/^(["'])(.*?)\1/);
+  return quoted ? quoted[2] : raw.replace(/(^|\s+)#.*$/, "");
 }
 
 /** Remplace (ou ajoute) une variable du .env, sans toucher au reste. */
@@ -796,9 +804,15 @@ function setEnvValue(envPath, key, value) {
   writeFileSync(
     envPath,
     line.test(text)
-      ? text.replace(line, `${key}=${value}`)
-      : text.replace(/\n?$/, `\n${key}=${value}\n`)
+      ? text.replace(line, () => `${key}=${value}`)
+      : text.replace(/\n?$/, () => `\n${key}=${value}\n`)
   );
+}
+
+/** Compose préfère le terminal au .env, où l'adresse n'est pas convertie. */
+function dropEmbeddingEnv() {
+  for (const name of ["BASE_URL", "MODEL", "API_KEY"])
+    delete process.env[`LOUIS_EMBEDDING_${name}`];
 }
 
 /**
@@ -810,7 +824,7 @@ function envQuote(value) {
 }
 
 function seedSetup(installDir, admin, provider) {
-  const encryptionKey = readEnvValue(path.join(installDir, ".env"), "ENCRYPTION_KEY");
+  const encryptionKey = readRawEnvValue(path.join(installDir, ".env"), "ENCRYPTION_KEY");
   const envLines = [
     "ENCRYPTION_KEY=" + encryptionKey,
     "SEED_ADMIN_NAME=" + envQuote(admin.name),
@@ -971,6 +985,13 @@ async function main() {
     step("Mise à jour");
     await fetchRelease(installDir, repoRaw, version);
     if (version !== (savedVersion || "latest")) setEnvValue(envPath, "LOUIS_VERSION", version);
+    // Écrite telle quelle jusqu'à la 0.3.0 : vu du conteneur, localhost, c'est lui.
+    const embeddingUrl = readEnvValue(envPath, "LOUIS_EMBEDDING_BASE_URL");
+    if (embeddingUrl && toContainerUrl(embeddingUrl) !== embeddingUrl) {
+      setEnvValue(envPath, "LOUIS_EMBEDDING_BASE_URL", toContainerUrl(embeddingUrl));
+      okLine(`Adresse d'embedding corrigée : ${toContainerUrl(embeddingUrl)}`);
+    }
+    dropEmbeddingEnv();
     writeScripts(installDir, repoRaw);
     await refreshAndStart(installDir, knownPort);
 
@@ -1037,6 +1058,7 @@ async function main() {
       apiKey: conf(args.flags, "embedding-api-key", "LOUIS_EMBEDDING_API_KEY", ""),
     };
   }
+  dropEmbeddingEnv();
   cfg.ssrfStrict = ["1", "true"].includes(
     String(conf(args.flags, "ssrf-strict", "LOUIS_SSRF_STRICT", "")).toLowerCase()
   );

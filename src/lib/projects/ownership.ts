@@ -8,6 +8,7 @@ import {
   projectMembers,
   projects,
 } from "@/db/schema";
+import { sealLegacyUsage } from "@/lib/usage/quota";
 import { buildChildrenMap, collectSubtree } from "./scope";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -202,6 +203,7 @@ export async function transferSharedHoldings(
     for (const [userId, ids] of byReceiver(held.documents)) {
       await tx.update(documents).set({ userId }).where(inArray(documents.id, ids));
     }
+    if (held.conversations.length > 0) await sealLegacyUsage(tx);
     for (const [userId, ids] of byReceiver(held.conversations)) {
       await tx
         .update(conversations)

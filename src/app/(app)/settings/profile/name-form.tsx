@@ -27,7 +27,7 @@ export function NameForm({ initialName }: { initialName: string }) {
   }
 
   return (
-    <form onSubmit={submitForm(onSubmit)} className="space-y-4">
+    <form {...submitForm(onSubmit)} className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="name">{t("nameForm.label")}</Label>
         <Input

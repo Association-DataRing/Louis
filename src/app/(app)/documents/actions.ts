@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { and, eq, inArray, isNotNull, not, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -12,6 +13,7 @@ import {
   projects,
 } from "@/db/schema";
 import { deleteDocumentFiles } from "@/lib/document-files";
+import { deleteVersions, moveVersions } from "@/lib/document-versions";
 import { recordAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { isStaleEmbedding } from "@/lib/rag/embed";
@@ -24,7 +26,6 @@ import { reindexUserMessages } from "@/lib/rag/message-search";
 import { diffLines, collapseDiff, type DisplayOp } from "@/lib/diff/line-diff";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import {
-  accessibleProjectIds,
   userCanAccessDocument,
   userCanAccessFolder,
 } from "@/lib/projects/access";
@@ -38,51 +39,19 @@ export async function deleteDocument(id: string): Promise<void> {
   // périmètre du projet, plus par le seul propriétaire du document.
   if (!(await userCanAccessDocument(userId, id))) return;
 
-  const [doc] = await db
-    .select({
-      filename: documents.filename,
-      parentDocumentId: documents.parentDocumentId,
-    })
-    .from(documents)
-    .where(eq(documents.id, id))
-    .limit(1);
-
-  if (!doc) return;
-
-  // Toutes les versions partent, comme l'annonce la confirmation. Une version
-  // rangée hors du périmètre de l'utilisateur n'est pas à lui : on la garde,
-  // sauf si la racine est supprimée (la cascade l'emporte de toute façon).
-  const rootId = doc.parentDocumentId ?? id;
-  const family = await db
-    .select({
-      id: documents.id,
-      storageKey: documents.storageKey,
-      previewStorageKey: documents.previewStorageKey,
-    })
-    .from(documents)
-    .where(or(eq(documents.id, rootId), eq(documents.parentDocumentId, rootId)));
-  let removed = family;
-  if (!(await userCanAccessDocument(userId, rootId))) {
-    const allowed = await Promise.all(
-      family.map((d) => userCanAccessDocument(userId, d.id))
-    );
-    removed = family.filter((_, i) => allowed[i]);
-  }
-
-  await db.delete(documents).where(
-    inArray(
-      documents.id,
-      removed.map((d) => d.id)
-    )
-  );
-
-  await deleteDocumentFiles(removed);
+  const deleted = await deleteVersions(id);
+  if (!deleted) return;
+  await deleteDocumentFiles(deleted.removed);
 
   await recordAudit({
     userId,
     action: "doc.delete",
-    target: doc.filename,
+    target: deleted.filename,
   });
+  const { latestAgain } = deleted;
+  if (latestAgain) {
+    after(() => reindexDocument(latestAgain.userId, latestAgain.id));
+  }
 
   revalidatePath("/documents");
   revalidatePath("/chat");
@@ -236,9 +205,8 @@ export async function renameFolder(
 
 /**
  * Supprime un dossier. ON DELETE CASCADE supprime aussi les sous-dossiers ;
- * les documents qu'il contenait passent à folderId = NULL (ON DELETE SET
- * NULL) : ils remontent à la racine, jamais perdus. Chez un autre (projet
- * partagé), ils remontent au dossier parent, pour rester dans le projet.
+ * les documents qu'il contenait remontent d'abord au dossier parent, pour
+ * rester dans le projet qui les partage.
  *
  * Refusé si le dossier contient la racine d'un projet, ou l'est : le projet
  * perdrait tous ses documents.
@@ -250,7 +218,6 @@ export async function deleteFolder(id: string): Promise<{ ok: boolean }> {
     .select({
       id: documentFolders.id,
       parentFolderId: documentFolders.parentFolderId,
-      ownerId: documentFolders.userId,
     })
     .from(documentFolders);
   const subtree = collectSubtree(id, buildChildrenMap(folders));
@@ -263,12 +230,10 @@ export async function deleteFolder(id: string): Promise<{ ok: boolean }> {
 
   const folder = folders.find((f) => f.id === id);
   await db.transaction(async (tx) => {
-    if (folder && folder.ownerId !== userId) {
-      await tx
-        .update(documents)
-        .set({ folderId: folder.parentFolderId })
-        .where(inArray(documents.folderId, subtree));
-    }
+    await tx
+      .update(documents)
+      .set({ folderId: folder?.parentFolderId ?? null })
+      .where(inArray(documents.folderId, subtree));
     await tx.delete(documentFolders).where(eq(documentFolders.id, id));
   });
   revalidatePath("/documents");
@@ -288,25 +253,9 @@ export async function moveDocumentToFolder(
     return { ok: false };
   }
 
-  // Le document d'un autre ne sort pas du projet qui y donne accès.
-  const [doc] = await db
-    .select({ ownerId: documents.userId, folderId: documents.folderId })
-    .from(documents)
-    .where(eq(documents.id, documentId))
-    .limit(1);
-  if (!doc) return { ok: false };
-  if (doc.ownerId !== userId) {
-    const [from, to] = await Promise.all([
-      accessibleProjectIds(userId, doc.folderId),
-      accessibleProjectIds(userId, folderId),
-    ]);
-    if (!from.some((id) => to.includes(id))) return { ok: false };
+  if (!(await moveVersions(userId, documentId, { folderId }))) {
+    return { ok: false };
   }
-
-  await db
-    .update(documents)
-    .set({ folderId })
-    .where(eq(documents.id, documentId));
 
   revalidatePath("/documents");
   return { ok: true };

@@ -1,8 +1,8 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  embeddingModelId,
   embedQuery,
+  isStaleEmbedding,
   NoEmbeddingProviderError,
 } from "./embed";
 
@@ -31,16 +31,23 @@ export const RRF_K = 60;
  *    PROPRIÉTAIRE du projet (cf. getProjectScope). On ne filtre donc pas par
  *    `user_id`, sinon un collaborateur ne verrait pas les documents partagés.
  *  - Mode personnel (pas de `documentIds`) : périmètre = documents de l'user.
+ * Une version remplacée est exclue même si la nouvelle n'est pas indexée : mieux
+ * vaut ne rien citer que l'ancien texte d'une clause modifiée.
  */
 function scopeClause(userId: string, documentIds?: string[]) {
-  if (documentIds?.length) {
-    const ids = sql.join(
-      documentIds.map((id) => sql`${id}::uuid`),
-      sql`, `
-    );
-    return sql`d.id IN (${ids})`;
-  }
-  return sql`d.user_id = ${userId}`;
+  const ids = documentIds?.length
+    ? sql.join(
+        documentIds.map((id) => sql`${id}::uuid`),
+        sql`, `
+      )
+    : null;
+  const inScope = (table: SQL) =>
+    ids ? sql`${table}.id IN (${ids})` : sql`${table}.user_id = ${userId}`;
+  return sql`${inScope(sql`d`)} AND NOT EXISTS (
+    SELECT 1 FROM documents newer
+    WHERE COALESCE(newer.parent_document_id, newer.id) = COALESCE(d.parent_document_id, d.id)
+      AND newer.version > d.version AND ${inScope(sql`newer`)}
+  )`;
 }
 
 /**
@@ -98,7 +105,7 @@ export async function ragSearch(
       FROM document_chunks dc
       JOIN documents d ON d.id = dc.document_id
       WHERE ${scope} AND dc.embedding IS NOT NULL
-        AND (dc.embedding_model IS NULL OR dc.embedding_model = ${embeddingModelId()})
+        AND NOT ${isStaleEmbedding(sql`dc.embedding_model`)}
     ),
     vec AS (
       SELECT id, row_number() OVER (ORDER BY sim DESC, id) AS rnk

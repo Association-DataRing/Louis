@@ -40,7 +40,7 @@ export function embeddingModelId(): string {
  * des passages sans rapport. Les chunks antérieurs à la colonne (NULL) sont
  * supposés venir de Mistral, le défaut historique.
  */
-export function isStaleEmbedding(column: PgColumn): SQL<boolean> {
+export function isStaleEmbedding(column: PgColumn | SQL): SQL<boolean> {
   return sql<boolean>`coalesce(${column}, ${MISTRAL_EMBEDDING_MODEL}) <> ${embeddingModelId()}`;
 }
 

@@ -165,7 +165,11 @@ export async function POST(req: Request) {
           textFormat = "markdown";
           // `ocr` quand un moteur de qualité a opéré ; `ocr_degraded` quand on
           // a dû retomber sur Tesseract faute de clé — l'UI peut le signaler.
-          extractionStatus = ocr.degraded ? "ocr_degraded" : "ocr";
+          extractionStatus = ocr.partial
+            ? "truncated"
+            : ocr.degraded
+              ? "ocr_degraded"
+              : "ocr";
         } else {
           extractionStatus = "failed";
           extractionError = err.message;

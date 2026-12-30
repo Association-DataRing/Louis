@@ -12,12 +12,12 @@
  * contenant `fra.traineddata(.gz)` (recommandé en déploiement souverain).
  */
 
-import { rasterizePdf } from "./rasterize";
+import { rasterizePdf, type OcrText } from "./rasterize";
 
 /** OCR local de toutes les pages, texte concaténé page à page. */
-export async function ocrWithTesseract(buffer: Buffer): Promise<string> {
+export async function ocrWithTesseract(buffer: Buffer): Promise<OcrText> {
   const { images, notice } = await rasterizePdf(buffer);
-  if (images.length === 0) return "";
+  if (images.length === 0) return { text: "", notice };
 
   const { createWorker } = await import("tesseract.js");
   const langPath = process.env.TESSERACT_LANG_PATH;
@@ -28,13 +28,13 @@ export async function ocrWithTesseract(buffer: Buffer): Promise<string> {
   );
 
   try {
-    const out: string[] = notice ? [notice] : [];
+    const out: string[] = [];
     for (const png of images) {
       const { data } = await worker.recognize(png);
       const text = (data.text ?? "").trim();
       if (text) out.push(text);
     }
-    return out.join("\n\n").trim();
+    return { text: out.join("\n\n").trim(), notice };
   } finally {
     await worker.terminate();
   }

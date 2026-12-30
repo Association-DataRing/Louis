@@ -229,23 +229,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Compare with published versions
-        id: check
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          highest="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [ "$REF_NAME" = "$highest" ]; then is_latest=true; else is_latest=false; fi
-          echo "Plus haute version stable : ${highest:-aucune}. latest déplacé : $is_latest"
-          echo "is_latest=$is_latest" >> "$GITHUB_OUTPUT"
-
       - name: Login to GHCR
-        if: steps.check.outputs.is_latest == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Un tag plus haut dont la publication a échoué ne compte pas : seules les
+      # versions dont l'image existe peuvent garder `latest`.
+      - name: Compare with published versions
+        id: check
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          is_latest=false
+          for tag in $(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV); do
+            if [ "$tag" = "$REF_NAME" ]; then is_latest=true; break; fi
+            if docker buildx imagetools inspect "$image:${tag#v}" >/dev/null 2>&1; then break; fi
+          done
+          echo "Dernier tag examiné : ${tag:-aucun}. latest déplacé : $is_latest"
+          echo "is_latest=$is_latest" >> "$GITHUB_OUTPUT"
 
       # L'app en dernier : c'est elle que l'installeur interroge pour savoir
       # quelle version télécharger.

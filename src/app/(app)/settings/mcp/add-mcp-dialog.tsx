@@ -58,7 +58,7 @@ export function AddMcpDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
+        <form {...submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="label">{t("addDialog.labelField")}</Label>
             <Input

@@ -10,7 +10,7 @@
 import { generateText } from "ai";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
 import { modelIdOf, recordUsage } from "@/lib/usage/record";
-import { rasterizePdf } from "./rasterize";
+import { rasterizePdf, type OcrText } from "./rasterize";
 
 const PAGE_PROMPT =
   "Tu es un moteur d'OCR. Transcris FIDÈLEMENT et INTÉGRALEMENT le texte de " +
@@ -28,14 +28,14 @@ export async function ocrWithVision(
   buffer: Buffer,
   providerKeyId: string,
   modelId: string
-): Promise<string> {
+): Promise<OcrText> {
   const { images, notice } = await rasterizePdf(buffer);
-  if (images.length === 0) return "";
+  if (images.length === 0) return { text: "", notice };
 
   const key = await loadProviderKey(userId, providerKeyId);
   const model = await modelFromKey(key, modelId);
 
-  const out: string[] = notice ? [notice] : [];
+  const out: string[] = [];
   for (const png of images) {
     const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
     const { text, usage } = await generateText({
@@ -54,5 +54,5 @@ export async function ocrWithVision(
     const trimmed = (text ?? "").trim();
     if (trimmed) out.push(trimmed);
   }
-  return out.join("\n\n").trim();
+  return { text: out.join("\n\n").trim(), notice };
 }

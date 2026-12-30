@@ -1,4 +1,4 @@
-import type { LanguageModel } from "ai";
+import { NoObjectGeneratedError, type LanguageModel } from "ai";
 import { db } from "@/db";
 import { usageEvents } from "@/db/schema";
 import type { UsageSource } from "@/db/schema/usage-events";
@@ -42,4 +42,18 @@ export async function recordUsage(
       error: err instanceof Error ? err.message : String(err),
     });
   }
+}
+
+/**
+ * Réponse reçue, donc facturée, mais inexploitable (JSON invalide) : le SDK lève
+ * avant de rendre la consommation, qu'il joint à l'erreur.
+ */
+export async function recordFailedUsage(
+  userId: string,
+  source: UsageSource,
+  model: LanguageModel,
+  err: unknown
+): Promise<void> {
+  if (!NoObjectGeneratedError.isInstance(err) || !err.usage) return;
+  await recordUsage(userId, source, { modelId: modelIdOf(model), ...err.usage });
 }

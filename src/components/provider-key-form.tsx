@@ -57,7 +57,7 @@ export function ProviderKeyForm({
   }
 
   return (
-    <form onSubmit={submitForm(handleSubmit)} className="space-y-5">
+    <form {...submitForm(handleSubmit)} className="space-y-5">
       <input type="hidden" name="type" value={selected} />
       <input
         type="hidden"

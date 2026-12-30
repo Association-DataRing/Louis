@@ -56,7 +56,7 @@ export function AddWorkflowDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
+        <form {...submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="name">{t("add.nameLabel")}</Label>
             <Input

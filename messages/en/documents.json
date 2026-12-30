@@ -17,7 +17,7 @@
     "rename": "Rename",
     "delete": "Delete",
     "deleteTitle": "Delete this folder?",
-    "deleteDescription": "{count, plural, =0 {“{name}” will be deleted. All the documents it contains will move back to the root, they are not lost.} one {“{name}” will be deleted along with its # subfolder. All the documents it contains (including those in subfolders) will move back to the root, they are not lost.} other {“{name}” will be deleted along with its # subfolders. All the documents it contains (including those in subfolders) will move back to the root, they are not lost.}}",
+    "deleteDescription": "{count, plural, =0 {“{name}” will be deleted. All the documents it contains will move up one level, they are not lost.} one {“{name}” will be deleted along with its # subfolder. All the documents it contains (including those in subfolders) will move up one level, they are not lost.} other {“{name}” will be deleted along with its # subfolders. All the documents it contains (including those in subfolders) will move up one level, they are not lost.}}",
     "deleteRefused": "This folder belongs to a project, or contains one. Delete the project first."
   },
   "newFolder": {
@@ -66,7 +66,7 @@
     "moveToRoot": "Move back to root",
     "delete": "Delete",
     "deleteTitle": "Delete this document?",
-    "deleteDescription": "“{name}” and all its previous versions will be permanently deleted. The extracted text and associated RAG chunks will be removed.",
+    "deleteDescription": "“{name}” and its previous versions in the same folder will be permanently deleted. The extracted text and associated RAG chunks will be removed.",
     "replaceAria": "Upload a new version",
     "networkError": "Network error.",
     "olderVersions": "{count, plural, one {# previous version} other {# previous versions}}",

@@ -112,7 +112,7 @@ export function WorkflowCard({ workflow }: { workflow: Workflow }) {
               {t("card.editDescription")}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitForm(handleEdit)} className="space-y-4">
+          <form {...submitForm(handleEdit)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor={`name-${workflow.id}`}>{t("card.nameLabel")}</Label>
               <Input

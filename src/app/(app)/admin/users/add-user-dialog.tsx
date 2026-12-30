@@ -58,7 +58,7 @@ export function AddUserDialog() {
           <DialogDescription>{t("addUserDescription")}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
+        <form {...submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">{t("emailLabel")}</Label>
             <Input

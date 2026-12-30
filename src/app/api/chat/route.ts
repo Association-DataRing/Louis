@@ -277,20 +277,40 @@ export async function POST(req: Request) {
     const text = extractTextPreview(lastUser);
     if (text) {
       userMessageText = text;
-      const [insertedUser] = await db
-        .insert(messages)
-        .values({
-          conversationId: finalConversationId,
-          role: "user",
-          content: text,
-          // Trace des documents joints à CE tour, pour ré-afficher les pills
-          // au re-load. Le contenu des docs est injecté dans le system prompt
-          // plus bas — ici on garde juste la liste d'IDs pour l'UI.
-          metadata:
-            documentIds.length > 0 ? { documentIds } : null,
+      // Trace des documents joints à CE tour, pour ré-afficher les pills
+      // au re-load. Le contenu des docs est injecté plus bas — ici on garde
+      // juste la liste d'IDs pour l'UI.
+      const metadata = documentIds.length > 0 ? { documentIds } : null;
+      // Connexion perdue avant le début du flux : le client renvoie une question
+      // déjà en base. La même, restée sans réponse, est reprise, pas doublée.
+      const [latest] = await db
+        .select({
+          id: messages.id,
+          role: messages.role,
+          content: messages.content,
         })
-        .returning({ id: messages.id });
-      userMessageId = insertedUser.id;
+        .from(messages)
+        .where(eq(messages.conversationId, finalConversationId))
+        .orderBy(desc(messages.createdAt))
+        .limit(1);
+      if (latest?.role === "user" && latest.content === text) {
+        userMessageId = latest.id;
+        await db
+          .update(messages)
+          .set({ metadata })
+          .where(eq(messages.id, latest.id));
+      } else {
+        const [insertedUser] = await db
+          .insert(messages)
+          .values({
+            conversationId: finalConversationId,
+            role: "user",
+            content: text,
+            metadata,
+          })
+          .returning({ id: messages.id });
+        userMessageId = insertedUser.id;
+      }
     }
   }
 
@@ -300,129 +320,133 @@ export async function POST(req: Request) {
   // qu'une instruction cachée dans un PDF client ne soit pas lue avec la même
   // autorité que la déontologie ou la politique d'outils.
   const untrustedBlocks: UntrustedBlock[] = [];
-  if (documentIds.length > 0) {
-    // Un document joint est autorisé s'il appartient à l'utilisateur OU s'il
-    // fait partie du périmètre du projet courant (collaboration). On charge
-    // par id puis on filtre, plutôt qu'un eq(userId) qui exclurait les docs
-    // partagés par le propriétaire.
-    const allowedProjectDocIds = new Set(projectScope?.documentIds ?? []);
-    const rawDocs = await db
-      .select({
-        id: documents.id,
-        ownerId: documents.userId,
-        filename: documents.filename,
-        extractedText: documents.extractedText,
-        encDek: documents.encDek,
-        encExtractedText: documents.encExtractedText,
-        extractedTextNonce: documents.extractedTextNonce,
-        extractionStatus: documents.extractionStatus,
-      })
-      .from(documents)
-      .where(inArray(documents.id, documentIds));
-    const docs = rawDocs.filter(
-      (d) => d.ownerId === userId || allowedProjectDocIds.has(d.id)
-    );
-
-    for (const d of docs) {
-      const extractedText = await decryptDocumentText(d);
-      if (extractedText) {
-        // Quand le texte a été tronqué à l'extraction (gros document), on le
-        // signale DANS le bloc : sans ça le modèle répond avec assurance sur un
-        // contrat à moitié lu. Il sait alors qu'il doit déférer à search_documents
-        // (RAG) pour le reste.
-        const notice =
-          d.extractionStatus === "truncated"
-            ? "\n\n[⚠️ Document tronqué à l'extraction — seul le début est inclus ici. Pour le reste, utilise search_documents (RAG) plutôt que de répondre sur la seule partie visible.]"
-            : "";
-        untrustedBlocks.push({
-          kind: "document",
-          label: d.filename,
-          text: `${extractedText}${notice}`,
-        });
-      }
-    }
-  }
-
-  // ─── Détection automatique de skills ────────────────────────────────
-  // Avant de lancer l'orchestrateur, on demande à un classificateur
-  // léger quelles skills (parmi celles activées par l'utilisateur) sont
-  // pertinentes pour la demande. Leurs system prompts sont alors injectés
-  // comme bloc non-fiable (une compétence est éditable par l'utilisateur,
-  // donc traitée comme donnée). L'utilisateur n'a rien à toggle manuellement.
   let detectedSkillSlugs: string[] = [];
-  try {
-    const lastUserText = extractTextPreview(lastUser);
-    // Les simples accusés de réception (« ok », « merci », « continue »…) n'ont
-    // jamais besoin d'une compétence : on évite l'appel LLM de classification,
-    // qui est bloquant avant le 1er token. On NE filtre PAS sur la longueur
-    // seule — une requête juridique peut être courte (« bail ? », « art. L442-1 ? »).
-    const isAck =
-      /^(ok(ay)?|merci|oui|non|parfait|super|nickel|continue|vas[- ]?y|go|d['’ ]?accord)[\s.!…]*$/i.test(
-        lastUserText.trim()
+  // Lancé une fois le flux ouvert : la détection appelle un modèle, et un Stop
+  // pendant cette attente laissait le client ignorer sa propre conversation.
+  const prepareContext = async () => {
+    if (documentIds.length > 0) {
+      // Un document joint est autorisé s'il appartient à l'utilisateur OU s'il
+      // fait partie du périmètre du projet courant (collaboration). On charge
+      // par id puis on filtre, plutôt qu'un eq(userId) qui exclurait les docs
+      // partagés par le propriétaire.
+      const allowedProjectDocIds = new Set(projectScope?.documentIds ?? []);
+      const rawDocs = await db
+        .select({
+          id: documents.id,
+          ownerId: documents.userId,
+          filename: documents.filename,
+          extractedText: documents.extractedText,
+          encDek: documents.encDek,
+          encExtractedText: documents.encExtractedText,
+          extractedTextNonce: documents.extractedTextNonce,
+          extractionStatus: documents.extractionStatus,
+        })
+        .from(documents)
+        .where(inArray(documents.id, documentIds));
+      const docs = rawDocs.filter(
+        (d) => d.ownerId === userId || allowedProjectDocIds.has(d.id)
       );
-    if (lastUserText && !isAck) {
-      const userSkills = await getEnabledSkills(userId);
-      if (userSkills.length > 0) {
-        // Classification de slugs : on n'a pas besoin du gros modèle de la
-        // conversation. On force le modèle PAR DÉFAUT de la clé (moins cher)
-        // plutôt que l'override choisi par l'utilisateur (qui peut être un Opus).
-        const detectorModel = await modelFromKey(
-          await loadProviderKey(userId, providerKeyId),
-          null
-        );
-        detectedSkillSlugs = await detectRelevantSkills({
-          userId,
-          model: detectorModel,
-          userMessage: lastUserText,
-          candidateSkills: userSkills,
-        });
-        if (detectedSkillSlugs.length > 0) {
-          const selected = userSkills.filter((s) =>
-            detectedSkillSlugs.includes(s.slug)
-          );
-          const skillsBlock = composeSkillsPrompt(selected);
-          if (skillsBlock) {
-            untrustedBlocks.push({
-              kind: "skill",
-              label: "Compétences activées",
-              text: skillsBlock,
-            });
-          }
+
+      for (const d of docs) {
+        const extractedText = await decryptDocumentText(d);
+        if (extractedText) {
+          // Quand le texte a été tronqué à l'extraction (gros document), on le
+          // signale DANS le bloc : sans ça le modèle répond avec assurance sur un
+          // contrat à moitié lu. Il sait alors qu'il doit déférer à search_documents
+          // (RAG) pour le reste.
+          const notice =
+            d.extractionStatus === "truncated"
+              ? "\n\n[⚠️ Document tronqué à l'extraction — seul le début est inclus ici. Pour le reste, utilise search_documents (RAG) plutôt que de répondre sur la seule partie visible.]"
+              : "";
+          untrustedBlocks.push({
+            kind: "document",
+            label: d.filename,
+            text: `${extractedText}${notice}`,
+          });
         }
       }
     }
-  } catch {
-    // Best-effort : si la détection plante (capacity, timeout…), on
-    // continue sans skills plutôt que de bloquer la conversation.
-  }
 
-  // ─── Recall mémoire du dossier ──────────────────────────────────────
-  // On injecte UNIQUEMENT les faits VALIDÉS par un humain (status approved) —
-  // les faits « pending » n'influencent jamais une réponse. Scopé au dossier
-  // (jamais global) et traité comme donnée non-fiable.
-  if (effectiveProjectId) {
-    const mems = await db
-      .select({
-        category: projectMemories.category,
-        text: projectMemories.text,
-      })
-      .from(projectMemories)
-      .where(
-        and(
-          eq(projectMemories.userId, userId),
-          eq(projectMemories.projectId, effectiveProjectId),
-          eq(projectMemories.status, "approved")
-        )
-      )
-      .limit(100);
-    if (mems.length > 0) {
-      untrustedBlocks.push({
-        kind: "memory",
-        label: "Mémoire validée du dossier",
-        text: mems.map((m) => `- [${m.category}] ${m.text}`).join("\n"),
-      });
+    // ─── Détection automatique de skills ────────────────────────────────
+    // Avant de lancer l'orchestrateur, on demande à un classificateur
+    // léger quelles skills (parmi celles activées par l'utilisateur) sont
+    // pertinentes pour la demande. Leurs system prompts sont alors injectés
+    // comme bloc non-fiable (une compétence est éditable par l'utilisateur,
+    // donc traitée comme donnée). L'utilisateur n'a rien à toggle manuellement.
+    try {
+      const lastUserText = extractTextPreview(lastUser);
+      // Les simples accusés de réception (« ok », « merci », « continue »…) n'ont
+      // jamais besoin d'une compétence : on évite l'appel LLM de classification,
+      // qui est bloquant avant le 1er token. On NE filtre PAS sur la longueur
+      // seule — une requête juridique peut être courte (« bail ? », « art. L442-1 ? »).
+      const isAck =
+        /^(ok(ay)?|merci|oui|non|parfait|super|nickel|continue|vas[- ]?y|go|d['’ ]?accord)[\s.!…]*$/i.test(
+          lastUserText.trim()
+        );
+      if (lastUserText && !isAck) {
+        const userSkills = await getEnabledSkills(userId);
+        if (userSkills.length > 0) {
+          // Classification de slugs : on n'a pas besoin du gros modèle de la
+          // conversation. On force le modèle PAR DÉFAUT de la clé (moins cher)
+          // plutôt que l'override choisi par l'utilisateur (qui peut être un Opus).
+          const detectorModel = await modelFromKey(
+            await loadProviderKey(userId, providerKeyId),
+            null
+          );
+          detectedSkillSlugs = await detectRelevantSkills({
+            userId,
+            model: detectorModel,
+            userMessage: lastUserText,
+            candidateSkills: userSkills,
+          });
+          if (detectedSkillSlugs.length > 0) {
+            const selected = userSkills.filter((s) =>
+              detectedSkillSlugs.includes(s.slug)
+            );
+            const skillsBlock = composeSkillsPrompt(selected);
+            if (skillsBlock) {
+              untrustedBlocks.push({
+                kind: "skill",
+                label: "Compétences activées",
+                text: skillsBlock,
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // Best-effort : si la détection plante (capacity, timeout…), on
+      // continue sans skills plutôt que de bloquer la conversation.
     }
-  }
+
+    // ─── Recall mémoire du dossier ──────────────────────────────────────
+    // On injecte UNIQUEMENT les faits VALIDÉS par un humain (status approved) —
+    // les faits « pending » n'influencent jamais une réponse. Scopé au dossier
+    // (jamais global) et traité comme donnée non-fiable.
+    if (effectiveProjectId) {
+      const mems = await db
+        .select({
+          category: projectMemories.category,
+          text: projectMemories.text,
+        })
+        .from(projectMemories)
+        .where(
+          and(
+            eq(projectMemories.userId, userId),
+            eq(projectMemories.projectId, effectiveProjectId),
+            eq(projectMemories.status, "approved")
+          )
+        )
+        .limit(100);
+      if (mems.length > 0) {
+        untrustedBlocks.push({
+          kind: "memory",
+          label: "Mémoire validée du dossier",
+          text: mems.map((m) => `- [${m.category}] ${m.text}`).join("\n"),
+        });
+      }
+    }
+  };
 
   // États mutables capturés par les callbacks de streamText (savedParts du
   // message final pour ré-hydrater les tool calls au reload) et par
@@ -447,10 +471,6 @@ export async function POST(req: Request) {
 
   const orchestrator = new Orchestrator(pipelineConfig);
 
-  // Skills détectées qu'on émet dans le stream pour que la live panel
-  // puisse afficher "Skill X activée" — visible côté utilisateur.
-  const detectedSkillsForUI = detectedSkillSlugs;
-
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
       // Dès le début : après un Stop ou une erreur au premier tour, le client
@@ -464,12 +484,12 @@ export async function POST(req: Request) {
           ...(userMessageId ? { userMessageId } : {}),
         },
       });
-      // Émet la liste des skills détectées en tout début de stream pour
-      // que la live panel les affiche immédiatement.
-      if (detectedSkillsForUI.length > 0) {
+      await prepareContext();
+      // Pour que la live panel affiche « Skill X activée » dès maintenant.
+      if (detectedSkillSlugs.length > 0) {
         writer.write({
           type: "data-skills-detected",
-          data: { slugs: detectedSkillsForUI },
+          data: { slugs: detectedSkillSlugs },
         });
       }
       try {

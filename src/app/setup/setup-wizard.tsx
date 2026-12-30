@@ -171,7 +171,7 @@ function AccountStep({ onDone }: { onDone: () => void }) {
         {t("account.intro")}
       </p>
 
-      <form onSubmit={submitForm(handleSubmit)} className="mt-8 space-y-4">
+      <form {...submitForm(handleSubmit)} className="mt-8 space-y-4">
         <div className="space-y-2">
           <Label htmlFor="setup-name">{t("account.name")}</Label>
           <Input

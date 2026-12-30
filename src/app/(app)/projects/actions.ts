@@ -19,6 +19,7 @@ import {
   users,
 } from "@/db/schema";
 import { resolveProjectAccess } from "@/lib/projects/access";
+import { moveVersions } from "@/lib/document-versions";
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -281,10 +282,13 @@ export async function moveDocumentToProject(
     folderId = proj.folderId;
   }
 
-  await db
-    .update(documents)
-    .set({ projectId, folderId })
-    .where(and(eq(documents.id, documentId), eq(documents.userId, userId)));
+  const [own] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.userId, userId)))
+    .limit(1);
+  if (!own) return;
+  await moveVersions(userId, documentId, { projectId, folderId });
   revalidatePath("/documents");
   revalidatePath("/projects");
   if (projectId) revalidatePath(`/projects/${projectId}`);

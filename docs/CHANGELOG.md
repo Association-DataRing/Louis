@@ -26,10 +26,13 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   autre. Le dossier d'un projet ne se supprime plus avant le projet.
 - **Adresses saisies** (fournisseur, serveur MCP) : le contrôle porte sur
   l'adresse réellement jointe, redirections comprises.
-- **Connexion sans proxy** : tout le cabinet partageait un même compteur de dix
-  connexions par quart d'heure.
+- **Connexion** : un cabinet entier derrière une même adresse partageait dix
+  connexions par quart d'heure. Seuls les échecs sont maintenant comptés.
+- **Documents** : supprimer ou déplacer un document ne touche plus la version
+  rangée dans un autre dossier, ni celle d'un collègue. Ses versions du même
+  dossier le suivent. Un sous-dossier supprimé rend ses pièces au dossier parent.
 - **Codes 2FA et codes de secours** : chacun ne sert qu'une fois, même envoyé
-  deux fois en même temps.
+  deux fois en même temps, y compris pour désactiver la 2FA.
 - **Export du journal d'audit** : au-delà de 100 000 lignes, il est refusé avec
   une explication, au lieu d'être tronqué sans prévenir.
 - **Outils MCP** : un nom trop long pour OpenAI est raccourci. Les noms complets
@@ -56,6 +59,8 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   cherchent dans tout l'historique, plus seulement dans les 50 derniers éléments.
 - **Accessibilité** : contrastes relevés, blocs de code lisibles en thème clair,
   cartes de fournisseur utilisables au clavier.
+- **Formulaires** : une saisie refusée (clé d'API, compte, workflow) n'est plus
+  effacée.
 - **Anglais** : installation, dates et erreurs les plus courantes traduites.
 
 ### 2026-12-30 : installation, mises à jour et sauvegardes
@@ -133,12 +138,18 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ### 2026-12-30 : recherche documentaire en local, sans clé Mistral
 
+- **Recherche** : le texte d'une version remplacée n'est plus cité, même si la
+  nouvelle n'est pas encore indexée. La recherche dans l'historique d'un projet
+  échouait dès qu'elle trouvait un résultat.
+- **Consommation** : une réponse arrêtée en route est estimée et compte dans le
+  plafond. Plafond atteint, l'OCR passe au moteur local gratuit.
 - **Recherche** : avec un modèle d'embedding local et sans clé Mistral, les
   documents étaient indexés mais l'IA n'avait pas l'outil pour les chercher.
   Corrigé.
 - **Installeur** : une adresse `localhost` (Ollama détecté, embedding local) est
   convertie en `host.docker.internal`, joignable depuis le conteneur, y compris
-  sous Linux.
+  sous Linux. La mise à jour corrige celle du `.env`. Un fournisseur déjà
+  enregistré avec `localhost` est à corriger dans Paramètres > Providers.
 - **Modèle d'embedding local par défaut** : `bge-m3` (1024 dimensions) remplace
   `nomic-embed-text` (768), refusé par la base.
 - **Changement de modèle** : les documents indexés avec l'ancien sont marqués « à

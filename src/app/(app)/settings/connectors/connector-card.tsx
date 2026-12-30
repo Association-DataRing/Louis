@@ -338,7 +338,7 @@ export function ConnectorCard({ type, keys }: Props) {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
+          <form {...submitForm(handleSubmit)} className="space-y-4">
             {dialogMode === "create" ? (
               <input type="hidden" name="type" value={meta.type} />
             ) : (

@@ -2,7 +2,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import type { LanguageModel } from "ai";
 import type { Skill } from "@/db/schema";
-import { modelIdOf, recordUsage } from "@/lib/usage/record";
+import { modelIdOf, recordFailedUsage, recordUsage } from "@/lib/usage/record";
 
 const detectionSchema = z.object({
   selectedSkillSlugs: z
@@ -69,7 +69,8 @@ Quelles compétences activer ?`,
     return result.object.selectedSkillSlugs
       .filter((slug) => valid.has(slug))
       .slice(0, 3);
-  } catch {
+  } catch (err) {
+    await recordFailedUsage(userId, "skills", model, err);
     // On avale silencieusement — le chat doit toujours répondre, même
     // sans skills auto-détectées. Le user pourra activer manuellement.
     return [];

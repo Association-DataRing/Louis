@@ -20,6 +20,14 @@ export type MessageHit = {
   similarity: number;
 };
 
+/** `db.execute` rend les dates en texte, sans la conversion de Drizzle. */
+function toHits(rows: unknown): MessageHit[] {
+  return (rows as MessageHit[]).map((r) => ({
+    ...r,
+    createdAt: new Date(r.createdAt),
+  }));
+}
+
 /**
  * Recherche HYBRIDE (vecteur + mot-clé) dans l'historique des conversations
  * d'un projet. Jointure message_chunks → messages → conversations pour ne
@@ -63,7 +71,7 @@ export async function searchProjectMessages(
       ORDER BY "similarity" DESC
       LIMIT ${limit}
     `);
-    return rows as unknown as MessageHit[];
+    return toHits(rows);
   }
 
   const vecLiteral = `[${queryEmbedding.join(",")}]`;
@@ -78,7 +86,7 @@ export async function searchProjectMessages(
       JOIN messages m ON m.id = mc.message_id
       JOIN conversations c ON c.id = m.conversation_id
       WHERE ${scope} AND mc.embedding IS NOT NULL
-        AND (mc.embedding_model IS NULL OR mc.embedding_model = ${embeddingModelId()})
+        AND NOT ${isStaleEmbedding(sql`mc.embedding_model`)}
     ),
     vec AS (
       SELECT id, row_number() OVER (ORDER BY sim DESC, id) AS rnk
@@ -108,7 +116,7 @@ export async function searchProjectMessages(
            + COALESCE(1.0 / (${RRF_K}::int + k.rnk), 0) DESC, mc.id
     LIMIT ${limit}
   `);
-  return rows as unknown as MessageHit[];
+  return toHits(rows);
 }
 
 /**

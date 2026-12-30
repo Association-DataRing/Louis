@@ -60,12 +60,12 @@ Exemple Caddy minimal :
 
 ```
 louis.exemple.fr {
-  reverse_proxy localhost:3000 {
-    header_up X-Real-IP {remote}
-    header_up X-Forwarded-For {remote}
-  }
+  reverse_proxy localhost:3000
 }
 ```
+
+Caddy transmet déjà `X-Forwarded-For`. N'y mettez pas `{remote}` : cette valeur
+contient le port, donc chaque connexion aurait son propre compteur de tentatives.
 
 ## Process supervisor
 

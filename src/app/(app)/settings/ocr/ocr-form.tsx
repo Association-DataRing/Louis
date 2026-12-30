@@ -56,7 +56,7 @@ export function OcrForm({
   }
 
   return (
-    <form onSubmit={submitForm(onSubmit)} className="space-y-5">
+    <form {...submitForm(onSubmit)} className="space-y-5">
       <fieldset className="space-y-2">
         <legend className="sr-only">{t("legend")}</legend>
         {MODE_VALUES.map((value) => (

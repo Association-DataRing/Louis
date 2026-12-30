@@ -545,7 +545,7 @@ export function UserRow({
               })}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitForm(handleResetPassword)} className="space-y-4">
+          <form {...submitForm(handleResetPassword)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor={`reset-pwd-${entry.id}`}>
                 {t("resetPasswordLabel")}

@@ -17,6 +17,7 @@ import { injectUntrustedContext } from "../untrusted";
 import { applyContextBudget } from "../context-budget";
 import { applyCachedSystem } from "../provider-tuning";
 import { modelIdOf } from "@/lib/usage/record";
+import { meterUsage } from "./usage-meter";
 import { resolveAgentRag, omitDocumentaryRagTools } from "./rag-scope";
 import type {
   AgentContext,
@@ -109,18 +110,24 @@ export async function runAgentStream(
   });
   const modelId = modelIdOf(model);
 
+  const meter = meterUsage(ctx, modelId, cached.system);
+  const conclude = concludeAtLastStep({
+    maxSteps,
+    endpointAndModel: `${key.baseUrl ?? ""} ${modelId}`,
+    system: cached.system,
+  });
+
   const stream = streamText({
     model,
     system: cached.system,
     messages: cached.messages,
     tools,
     stopWhen: stepCountIs(maxSteps),
-    prepareStep: concludeAtLastStep({
-      maxSteps,
-      endpointAndModel: `${key.baseUrl ?? ""} ${modelId}`,
-      system: cached.system,
-    }),
-    onStepFinish: ({ usage }) => ctx.onUsage?.({ modelId, ...usage }),
+    prepareStep: (step) => {
+      meter.stepStarts(step.messages);
+      return conclude(step);
+    },
+    ...meter.callbacks,
     temperature: def.temperature ?? undefined,
     abortSignal: ctx.abortSignal,
   });

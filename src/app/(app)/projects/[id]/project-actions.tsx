@@ -97,7 +97,7 @@ export function ProjectActions({ id, name, description }: Props) {
             </DialogTitle>
             <DialogDescription>{t("editDescription")}</DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitForm(handleEdit)} className="space-y-4">
+          <form {...submitForm(handleEdit)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="edit-name">{t("nameLabel")}</Label>
               <Input

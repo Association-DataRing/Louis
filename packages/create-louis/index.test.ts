@@ -23,6 +23,7 @@ const INSTALLER = path.join(__dirname, "index.mjs");
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE/calls"
 case "$*" in
+  *"up -d"*) echo "$LOUIS_EMBEDDING_BASE_URL" > "$FAKE/env" ;;
   "image inspect"*revision*) echo abc123 ;;
   "image inspect"*version*) echo "$INSTALLED" ;;
   "pull "*) [ -z "$PULL_FAILS" ] ;;
@@ -126,6 +127,28 @@ describe("installeur", () => {
     expect((await install()).code).toBe(0);
     expect(read(".env")).toBe(env);
     expect(calls()).toContain("louis:latest");
+  });
+
+  it("écrit une adresse d'embedding joignable et protège la clé", async () => {
+    const r = await install([], {
+      LOUIS_EMBEDDING_BASE_URL: "http://localhost:11434/v1",
+      LOUIS_EMBEDDING_API_KEY: "ab$cd #1",
+    });
+    expect(r.code).toBe(0);
+    expect(read(".env")).toContain(
+      'LOUIS_EMBEDDING_BASE_URL=http://host.docker.internal:11434/v1\nLOUIS_EMBEDDING_MODEL=""\nLOUIS_EMBEDDING_API_KEY="ab\\$cd #1"\n'
+    );
+    // Compose préfère le terminal au .env : l'adresse brute ne doit pas y rester.
+    expect(readFileSync(path.join(root, "env"), "utf8")).toBe("\n");
+  });
+
+  it("met à jour un .env commenté et corrige l'adresse d'embedding", async () => {
+    existing(`LOUIS_VERSION="0.3.0" # figée\nLOUIS_EMBEDDING_BASE_URL=http://localhost:11434/v1\nLOUIS_PORT=${port}\n`);
+    expect((await install()).code).toBe(0);
+    expect(calls()).toContain("louis:0.3.0");
+    expect(read(".env")).toBe(
+      `LOUIS_VERSION="0.3.0" # figée\nLOUIS_EMBEDDING_BASE_URL=http://host.docker.internal:11434/v1\nLOUIS_PORT=${port}\n`
+    );
   });
 
   it("refuse un retour à une version qui effacerait des données", async () => {

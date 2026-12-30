@@ -70,7 +70,7 @@ export function AddProjectDialog({ folders }: { folders: FolderNode[] }) {
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
+        <form {...submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="name">{t("nameLabel")}</Label>
             <Input

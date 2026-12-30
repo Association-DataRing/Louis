@@ -25,7 +25,7 @@ export function CabinetForm({
 
   return (
     <form
-      onSubmit={submitForm((fd) => startTransition(() => formAction(fd)))}
+      {...submitForm((fd) => startTransition(() => formAction(fd)))}
       className="space-y-8">
       <section className="space-y-2">
         <Label htmlFor="name">{t("nameLabel")}</Label>

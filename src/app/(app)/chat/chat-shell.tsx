@@ -1199,7 +1199,13 @@ type MessageRowProps = {
   /** Forke la conversation jusqu'à ce message inclus (undefined si non forkable).
    * Référence stable, commune à toutes les lignes : une fonction par ligne
    * neutralisait le memo. */
-  onFork?: (messageId: string, upToCount: number) => void;
+  onFork?: (
+    messageId: string,
+    upToCount: number,
+    questionId: string | null
+  ) => void;
+  /** Id en base de la question à laquelle ce message répond. */
+  questionId: string | null;
 };
 
 /**
@@ -1237,6 +1243,7 @@ const MessageRow = memo(function MessageRow({
   onRegenerateWithModel,
   position,
   onFork,
+  questionId,
 }: MessageRowProps) {
   const isUser = m.role === "user";
   const t = useTranslations("chat");
@@ -1566,7 +1573,9 @@ const MessageRow = memo(function MessageRow({
             availableModels={assistantActionModels}
             onRegenerate={isLast ? onRegenerateCurrent : undefined}
             onRegenerateWith={isLast ? onRegenerateWithModel : undefined}
-            onFork={onFork ? () => onFork(m.id, position) : undefined}
+            onFork={
+              onFork ? () => onFork(m.id, position, questionId) : undefined
+            }
             disabled={isBusy}
           />
         </div>
@@ -2004,6 +2013,14 @@ function ChatSession({
     setStoredIds({ ...storedIds, [lastUserId]: turnMeta.userMessageId });
   }
 
+  const questionIdAt = (index: number) => {
+    for (let i = index; i >= 0; i--) {
+      const { id, role } = messages[i];
+      if (role === "user") return storedIds[id] ?? id;
+    }
+    return null;
+  };
+
   useEffect(() => {
     if (!conversationId) return;
     const url = new URL(window.location.href);
@@ -2302,15 +2319,15 @@ function ChatSession({
   );
 
   // Forke la conversation jusqu'à un message donné (inclus), à la manière de
-  // la webui llama.cpp. On envoie l'ID du message ET sa position : l'ID est
-  // précis quand la conv a été rechargée (vrais IDs DB), mais pendant la
-  // session courante les IDs viennent de l'AI SDK et ne matchent pas la DB —
-  // le serveur retombe alors sur `upToCount`. La nouvelle conv s'ouvre.
+  // la webui llama.cpp. L'ID du message suffit quand la conv a été rechargée ;
+  // pendant la session, celui d'une réponse n'est pas celui de la base, et c'est
+  // la question du tour qui situe la coupe. La nouvelle conv s'ouvre.
   const handleForkMessage = useCallback(
-    (messageId: string, upToCount: number) => {
+    (messageId: string, upToCount: number, questionId: string | null) => {
       if (!conversationId) return;
       void forkConversation(conversationId, {
         upToMessageId: messageId,
+        questionId: questionId ?? undefined,
         upToCount,
       })
         .catch(() => ({ ok: false as const, error: "failed" as const }))
@@ -2657,6 +2674,7 @@ function ChatSession({
                   onRegenerateCurrent={handleRegenerateCurrent}
                   onRegenerateWithModel={handleRegenerateWithModel}
                   position={msgIdx + 1}
+                  questionId={questionIdAt(msgIdx)}
                   onFork={conversationId ? handleForkMessage : undefined}
                 />
               );

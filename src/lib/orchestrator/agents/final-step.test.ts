@@ -93,13 +93,20 @@ describe("concludeAtLastStep", () => {
     expect(last).not.toHaveProperty("messages");
   });
 
+  it("ne dit rien à un agent qui n'a droit qu'à un pas (relecteur)", () => {
+    const step = concludeAtLastStep({ maxSteps: 1, endpointAndModel: "m", system: "S" });
+    expect(step({ stepNumber: 0, messages: history })).toEqual({
+      toolChoice: "none",
+    });
+  });
+
   it("garde le système en cache en tête (Anthropic)", () => {
     const step = concludeAtLastStep({
-      maxSteps: 1,
+      maxSteps: 2,
       endpointAndModel: "m",
       system: undefined,
     });
-    const { messages } = step({ stepNumber: 0, messages: history });
+    const { messages } = step({ stepNumber: 1, messages: history });
     expect(messages?.map((m) => m.role)).toEqual(["system", "system", "user"]);
     expect(messages?.[0]).toBe(history[0]);
   });

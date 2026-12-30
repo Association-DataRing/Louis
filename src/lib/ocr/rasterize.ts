@@ -9,10 +9,12 @@ const MAX_PAGES = 50; // garde-fou : l'OCR par image est coûteux, on borne
 // Une page aux dimensions démesurées épuiserait la mémoire (4 octets par pixel).
 const MAX_SIDE_PX = 5_000;
 
+/** `notice` : avertissement si une partie du document n'a pas été lue. */
+export type OcrText = { text: string; notice: string | null };
+
 /**
- * Rastérise les pages d'un PDF en buffers PNG. `notice` est à placer en tête du
- * texte reconnu quand des pages manquent : le modèle, l'analyse tabulaire et le
- * lecteur savent ainsi que le document n'est pas complet.
+ * Rastérise les pages d'un PDF en buffers PNG. `notice` : des pages manquent, à
+ * dire en tête du texte reconnu (cf. ocrPdf).
  */
 export async function rasterizePdf(
   buffer: Buffer
