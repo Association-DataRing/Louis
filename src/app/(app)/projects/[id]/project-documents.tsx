@@ -2,13 +2,14 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   IconFileText,
   IconUpload,
   IconAlertTriangle,
   IconX,
 } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { Dropzone, uploadDocument } from "@/components/dropzone";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -30,6 +31,7 @@ export function ProjectDocuments({
 }) {
   const router = useRouter();
   const t = useTranslations("projects.documentsPanel");
+  const formatLocale = formatLocales[useLocale() as Locale];
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploadingCount, setUploadingCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -142,7 +144,7 @@ export function ProjectDocuments({
                     {d.filename}
                   </span>
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    {new Date(d.createdAt).toLocaleDateString("fr-FR")}
+                    {new Date(d.createdAt).toLocaleDateString(formatLocale)}
                   </span>
                 </a>
               </li>

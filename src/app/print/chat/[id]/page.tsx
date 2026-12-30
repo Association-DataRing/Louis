@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { notFound, redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { and, asc, eq } from "drizzle-orm";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { conversations, messages } from "@/db/schema";
@@ -19,6 +20,7 @@ export default async function PrintConversationPage({
 }) {
   const { id } = await params;
   const t = await getTranslations("print");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
@@ -46,7 +48,7 @@ export default async function PrintConversationPage({
     .where(eq(messages.conversationId, id))
     .orderBy(asc(messages.createdAt));
 
-  const dateStr = new Date(conv.createdAt).toLocaleDateString("fr-FR", {
+  const dateStr = new Date(conv.createdAt).toLocaleDateString(formatLocale, {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -89,7 +91,7 @@ export default async function PrintConversationPage({
           <span className="font-heading text-lg tracking-tight">Louis</span>
         </div>
         <div className="text-xs text-gray-500">
-          {t("exportedOn", { date: new Date().toLocaleDateString("fr-FR") })}
+          {t("exportedOn", { date: new Date().toLocaleDateString(formatLocale) })}
         </div>
       </header>
 
@@ -113,7 +115,7 @@ export default async function PrintConversationPage({
                   </span>
                 )}
               </span>
-              <time>{new Date(m.createdAt).toLocaleString("fr-FR")}</time>
+              <time>{new Date(m.createdAt).toLocaleString(formatLocale)}</time>
             </div>
             <div className="prose prose-sm max-w-none prose-headings:font-heading">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>

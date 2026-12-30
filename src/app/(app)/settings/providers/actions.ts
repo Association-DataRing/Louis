@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -28,6 +29,7 @@ export async function createProviderKey(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = createSchema.safeParse({
     type: formData.get("type"),
@@ -37,7 +39,7 @@ export async function createProviderKey(
   });
 
   if (!parsed.success) {
-    return { ok: false, error: "Champs invalides." };
+    return { ok: false, error: t("invalidFields") };
   }
 
   const { type, label, apiKey, baseUrl } = parsed.data;
@@ -66,9 +68,9 @@ export async function createProviderKey(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur inconnue";
     if (msg.includes("provider_keys_user_label_idx")) {
-      return { ok: false, error: "Ce libellé est déjà utilisé." };
+      return { ok: false, error: t("labelTaken") };
     }
-    return { ok: false, error: "Impossible de créer la clé." };
+    return { ok: false, error: t("keyCreateFailed") };
   }
 
   await recordAudit({
@@ -101,6 +103,7 @@ export async function createProviderKeyTested(
   formData: FormData
 ): Promise<TestedCreateResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = testedCreateSchema.safeParse({
     type: formData.get("type"),
@@ -109,7 +112,7 @@ export async function createProviderKeyTested(
     baseUrl: formData.get("baseUrl") ?? "",
     force: formData.get("force") ?? "",
   });
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   const { type, label, apiKey, baseUrl } = parsed.data;
   const force = parsed.data.force === "true";
@@ -133,14 +136,14 @@ export async function createProviderKeyTested(
     return {
       ok: false,
       error:
-        "Le provider a refusé cette clé. Vérifiez qu'elle est complète et toujours valide sur la console du provider.",
+        t("keyRefused"),
     };
   }
   if (status === "network_error" && !force) {
     return {
       ok: false,
       error:
-        "Impossible de joindre le provider pour vérifier la clé. Réessayez, ou enregistrez sans test.",
+        t("providerUnreachable"),
       canForce: true,
     };
   }
@@ -171,9 +174,9 @@ export async function createProviderKeyTested(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur inconnue";
     if (msg.includes("provider_keys_user_label_idx")) {
-      return { ok: false, error: "Ce libellé est déjà utilisé." };
+      return { ok: false, error: t("labelTaken") };
     }
-    return { ok: false, error: "Impossible de créer la clé." };
+    return { ok: false, error: t("keyCreateFailed") };
   }
 
   await recordAudit({
@@ -212,6 +215,7 @@ export async function toggleProviderKeyActive(
   id: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const [current] = await db
     .select({
       isActive: providerKeys.isActive,
@@ -221,7 +225,7 @@ export async function toggleProviderKeyActive(
     .from(providerKeys)
     .where(and(eq(providerKeys.id, id), eq(providerKeys.userId, userId)))
     .limit(1);
-  if (!current) return { ok: false, error: "Clé introuvable." };
+  if (!current) return { ok: false, error: t("keyNotFound") };
   const becomingInactive = current.isActive;
   try {
     await db.transaction(async (tx) => {
@@ -240,7 +244,7 @@ export async function toggleProviderKeyActive(
       }
     });
   } catch {
-    return { ok: false, error: "Impossible de modifier l'état de la clé." };
+    return { ok: false, error: t("keyToggleFailed") };
   }
   await recordAudit({
     userId,
@@ -290,6 +294,7 @@ export async function updateProviderKey(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = updateSchema.safeParse({
     id: formData.get("id"),
@@ -299,7 +304,7 @@ export async function updateProviderKey(
   });
 
   if (!parsed.success) {
-    return { ok: false, error: "Champs invalides." };
+    return { ok: false, error: t("invalidFields") };
   }
 
   if (parsed.data.baseUrl) {
@@ -339,9 +344,9 @@ export async function updateProviderKey(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur inconnue";
     if (msg.includes("provider_keys_user_label_idx")) {
-      return { ok: false, error: "Ce libellé est déjà utilisé." };
+      return { ok: false, error: t("labelTaken") };
     }
-    return { ok: false, error: "Impossible de modifier la clé." };
+    return { ok: false, error: t("keyUpdateFailed") };
   }
 
   revalidatePath("/settings/providers");

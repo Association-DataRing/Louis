@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { and, eq, gte, sql } from "drizzle-orm";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { conversations, messages } from "@/db/schema";
@@ -15,13 +16,14 @@ import { aggregateToolStats } from "@/lib/observability/query";
 
 export default async function UsagePage() {
   const t = await getTranslations("settings.usage");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
   const session = await auth();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthLabel = now.toLocaleDateString("fr-FR", {
+  const monthLabel = now.toLocaleDateString(formatLocale, {
     month: "long",
     year: "numeric",
   });
@@ -135,11 +137,11 @@ export default async function UsagePage() {
         <dl className="grid grid-cols-3 gap-x-6 gap-y-2">
           <Metric
             label={t("inputTokens")}
-            value={totalInputTokens.toLocaleString("fr-FR")}
+            value={totalInputTokens.toLocaleString(formatLocale)}
           />
           <Metric
             label={t("outputTokens")}
-            value={totalOutputTokens.toLocaleString("fr-FR")}
+            value={totalOutputTokens.toLocaleString(formatLocale)}
           />
           <Metric label={t("aiMessages")} value={messageCount.toString()} />
         </dl>
@@ -227,7 +229,7 @@ export default async function UsagePage() {
                       {t("msgUnit", { count: r.messages })}
                     </span>
                     <span className="text-xs text-muted-foreground tabular-nums hidden sm:inline">
-                      {r.input.toLocaleString("fr-FR")}/{r.output.toLocaleString("fr-FR")}
+                      {r.input.toLocaleString(formatLocale)}/{r.output.toLocaleString(formatLocale)}
                     </span>
                     <span className="font-heading tabular-nums">
                       {r.cost ? formatCost(r.cost) : "—"}
@@ -258,7 +260,7 @@ export default async function UsagePage() {
               {t("messages")}
             </p>
             <p className="mt-2 font-heading text-4xl tracking-tight tabular-nums">
-              {allTimeMessages.toLocaleString("fr-FR")}
+              {allTimeMessages.toLocaleString(formatLocale)}
             </p>
           </div>
         </div>

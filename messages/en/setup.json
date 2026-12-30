@@ -1,0 +1,45 @@
+{
+  "documentTitle": "Setup · Louis",
+  "footer": "Sovereign by design: your data and keys stay on this instance.",
+  "steps": {
+    "label": "Progress",
+    "account": "Your account",
+    "provider": "Intelligence",
+    "done": "Ready"
+  },
+  "account": {
+    "title": "Welcome to Louis.",
+    "intro": "This instance is yours. Let's start by creating your administrator account: it controls members, quotas and configuration.",
+    "name": "Your name",
+    "namePlaceholder": "Jane Smith",
+    "email": "Email address",
+    "emailPlaceholder": "you@firm.com",
+    "password": "Password",
+    "passwordOk": "Long enough",
+    "passwordHint": "12 characters minimum, {count} to go.",
+    "creating": "Creating…",
+    "create": "Create my account"
+  },
+  "provider": {
+    "title": "Connect your AI.",
+    "intro": "Louis works with your own API keys: <strong>they never leave your instance</strong>. Choose a provider and paste your key: Louis tests it before saving it.",
+    "later": "Later"
+  },
+  "done": {
+    "title": "Louis is ready.",
+    "introSkipped": "Your account is created. Connect an AI key from the settings when you want to start chatting.",
+    "intro": "Everything is in place. Ask your first question: your documents, sources and agents will follow.",
+    "accountCreated": "Administrator account created",
+    "keyTested": "{provider} key tested and encrypted",
+    "modelsReady": "{count, plural, one {# model} other {# models}} ready to use",
+    "catalogEnabled": "Model catalog enabled",
+    "openDashboard": "Open the dashboard",
+    "startChat": "Start chatting"
+  },
+  "errors": {
+    "alreadyInstalled": "This instance is already set up.",
+    "invalidFields": "Check the fields: the password must be at least 12 characters.",
+    "createFailed": "The account could not be created.",
+    "signInFailed": "Account created, but sign-in failed. Go to /login."
+  }
+}

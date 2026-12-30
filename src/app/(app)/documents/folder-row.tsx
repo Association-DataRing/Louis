@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   IconDots,
   IconFolder,
@@ -12,6 +12,7 @@ import {
   IconCheck,
   IconX,
 } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,6 +34,7 @@ export function FolderRow({
 }) {
   const router = useRouter();
   const t = useTranslations("documents.folder");
+  const formatLocale = formatLocales[useLocale() as Locale];
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(folder.name);
   const [pending, startTransition] = useTransition();
@@ -115,7 +117,7 @@ export function FolderRow({
         )}
         <div className="text-xs text-muted-foreground mt-0.5">
           {t("createdAt", {
-            date: new Date(folder.createdAt).toLocaleDateString("fr-FR"),
+            date: new Date(folder.createdAt).toLocaleDateString(formatLocale),
           })}
         </div>
       </div>

@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -49,6 +50,7 @@ export async function createMcpServer(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = createSchema.safeParse({
     label: formData.get("label"),
@@ -58,7 +60,7 @@ export async function createMcpServer(
   });
 
   if (!parsed.success) {
-    return { ok: false, error: "Champs invalides." };
+    return { ok: false, error: t("invalidFields") };
   }
 
   let headersCiphertext: string | null = null;
@@ -66,7 +68,7 @@ export async function createMcpServer(
   let headersTag: string | null = null;
   const headers = parseHeaders(parsed.data.headers);
   if (parsed.data.headers && headers === null) {
-    return { ok: false, error: "Les headers doivent être un JSON {clé: valeur}." };
+    return { ok: false, error: t("mcpHeadersInvalid") };
   }
   if (headers) {
     const blob = encrypt(JSON.stringify(headers));
@@ -92,9 +94,9 @@ export async function createMcpServer(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur";
     if (msg.includes("mcp_servers_user_label_idx")) {
-      return { ok: false, error: "Ce libellé est déjà utilisé." };
+      return { ok: false, error: t("labelTaken") };
     }
-    return { ok: false, error: "Impossible de créer le serveur MCP." };
+    return { ok: false, error: t("mcpCreateFailed") };
   }
 
   // H24 : sync best-effort à la création — l'utilisateur voit immédiatement les
@@ -147,19 +149,20 @@ export async function toggleMcpServerActive(
   id: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const [current] = await db
     .select({ isActive: mcpServers.isActive, label: mcpServers.label })
     .from(mcpServers)
     .where(and(eq(mcpServers.id, id), eq(mcpServers.userId, userId)))
     .limit(1);
-  if (!current) return { ok: false, error: "Serveur MCP introuvable." };
+  if (!current) return { ok: false, error: t("mcpNotFound") };
   try {
     await db
       .update(mcpServers)
       .set({ isActive: !current.isActive })
       .where(and(eq(mcpServers.id, id), eq(mcpServers.userId, userId)));
   } catch {
-    return { ok: false, error: "Impossible de modifier l'état du serveur." };
+    return { ok: false, error: t("mcpToggleFailed") };
   }
   await recordAudit({
     userId,

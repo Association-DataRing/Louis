@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -26,13 +27,14 @@ export async function createConnectorKey(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const base = baseSchema.safeParse({
     type: formData.get("type"),
     label: formData.get("label"),
   });
 
-  if (!base.success) return { ok: false, error: "Champs invalides." };
+  if (!base.success) return { ok: false, error: t("invalidFields") };
 
   const meta = CONNECTOR_CATALOG[base.data.type as keyof typeof CONNECTOR_CATALOG];
   const credentials: Record<string, string> = {};
@@ -40,7 +42,7 @@ export async function createConnectorKey(
   for (const field of meta.credentialFields) {
     const v = formData.get(field.name);
     if (typeof v !== "string" || (field.required && !v.trim())) {
-      return { ok: false, error: `Champ requis : ${field.label}` };
+      return { ok: false, error: t("missingField", { field: field.label }) };
     }
     credentials[field.name] = v.trim();
   }
@@ -59,9 +61,9 @@ export async function createConnectorKey(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur";
     if (msg.includes("connector_keys_user_label_idx")) {
-      return { ok: false, error: "Ce libellé est déjà utilisé." };
+      return { ok: false, error: t("labelTaken") };
     }
-    return { ok: false, error: "Impossible de créer le connecteur." };
+    return { ok: false, error: t("connectorCreateFailed") };
   }
 
   await recordAudit({
@@ -126,10 +128,11 @@ export async function updateConnectorKey(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
-    return { ok: false, error: "ID manquant." };
+    return { ok: false, error: t("invalidFields") };
   }
 
   const [existing] = await db
@@ -138,7 +141,7 @@ export async function updateConnectorKey(
     .where(and(eq(connectorKeys.id, id), eq(connectorKeys.userId, userId)))
     .limit(1);
 
-  if (!existing) return { ok: false, error: "Connecteur introuvable." };
+  if (!existing) return { ok: false, error: t("connectorNotFound") };
 
   const meta = CONNECTOR_CATALOG[existing.type];
   const updates: {
@@ -170,7 +173,7 @@ export async function updateConnectorKey(
       if (field.required && !newCredentials[field.name]) {
         return {
           ok: false,
-          error: `Pour rotater les identifiants, renseignez tous les champs requis (${field.label} manquant).`,
+          error: t("credentialsIncomplete", { field: field.label }),
         };
       }
     }
@@ -192,9 +195,9 @@ export async function updateConnectorKey(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur";
     if (msg.includes("connector_keys_user_label_idx")) {
-      return { ok: false, error: "Ce libellé est déjà utilisé." };
+      return { ok: false, error: t("labelTaken") };
     }
-    return { ok: false, error: "Impossible de modifier le connecteur." };
+    return { ok: false, error: t("connectorUpdateFailed") };
   }
 
   revalidatePath("/settings/connectors");
@@ -205,19 +208,20 @@ export async function toggleConnectorKeyActive(
   id: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const [current] = await db
     .select({ isActive: connectorKeys.isActive })
     .from(connectorKeys)
     .where(and(eq(connectorKeys.id, id), eq(connectorKeys.userId, userId)))
     .limit(1);
-  if (!current) return { ok: false, error: "Connecteur introuvable." };
+  if (!current) return { ok: false, error: t("connectorNotFound") };
   try {
     await db
       .update(connectorKeys)
       .set({ isActive: !current.isActive })
       .where(and(eq(connectorKeys.id, id), eq(connectorKeys.userId, userId)));
   } catch {
-    return { ok: false, error: "Impossible de modifier l'état du connecteur." };
+    return { ok: false, error: t("connectorToggleFailed") };
   }
   revalidatePath("/settings/connectors");
   return { ok: true };

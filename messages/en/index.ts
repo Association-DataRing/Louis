@@ -18,6 +18,7 @@ import print from "./print.json";
 import projects from "./projects.json";
 import providersCatalog from "./providersCatalog.json";
 import settings from "./settings.json";
+import setup from "./setup.json";
 import sidebar from "./sidebar.json";
 import tabularReviews from "./tabularReviews.json";
 import theme from "./theme.json";
@@ -42,6 +43,7 @@ const en = {
   projects,
   providersCatalog,
   settings,
+  setup,
   sidebar,
   tabularReviews,
   theme,
