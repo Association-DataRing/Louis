@@ -158,6 +158,9 @@ services:
       LOUIS_EMBEDDING_BASE_URL: ${LOUIS_EMBEDDING_BASE_URL:-}
       LOUIS_EMBEDDING_MODEL: ${LOUIS_EMBEDDING_MODEL:-}
       LOUIS_EMBEDDING_API_KEY: ${LOUIS_EMBEDDING_API_KEY:-}
+    # Sous Linux, ce nom n'existe pas par défaut : il permet de joindre un
+    # Ollama ou vLLM lancé sur la machine hôte.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     # Groupe autorisé à se connecter à la socket du bac à sable.
     group_add: ["1001"]
     volumes:

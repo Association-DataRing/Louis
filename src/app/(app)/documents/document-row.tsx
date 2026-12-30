@@ -52,8 +52,10 @@ type Props = {
   versions?: Document[];
   /** Nombre de chunks RAG indexés (transparence RAG). */
   chunkCount?: number;
-  /** L'utilisateur a-t-il une clé Mistral active (requise pour embedder) ? */
-  hasMistralKey?: boolean;
+  /** Indexé avec un autre modèle d'embedding que celui en vigueur. */
+  staleIndex?: boolean;
+  /** Un backend d'embedding est-il disponible (endpoint local ou clé Mistral) ? */
+  canEmbed?: boolean;
 };
 
 export function DocumentRow({
@@ -62,7 +64,8 @@ export function DocumentRow({
   folders = [],
   versions = [],
   chunkCount = 0,
-  hasMistralKey = false,
+  staleIndex = false,
+  canEmbed = false,
 }: Props) {
   const router = useRouter();
   const t = useTranslations("documents.row");
@@ -168,7 +171,15 @@ export function DocumentRow({
           )}
           {entry.extractionStatus !== "failed" &&
             hasText &&
-            (indexed ? (
+            (indexed && staleIndex && canEmbed ? (
+              <Badge
+                variant="outline"
+                className="shrink-0 text-[10px] text-warning border-warning/40"
+                title={t("staleIndexHint")}
+              >
+                {t("staleIndex")}
+              </Badge>
+            ) : indexed ? (
               <Badge
                 variant="outline"
                 className="shrink-0 text-[10px] gap-1 text-success border-success/40"
@@ -176,7 +187,7 @@ export function DocumentRow({
                 <IconDatabase className="size-2.5" />
                 {t("indexed", { count: chunkCount })}
               </Badge>
-            ) : !hasMistralKey ? (
+            ) : !canEmbed ? (
               <Badge
                 variant="outline"
                 className="shrink-0 text-[10px] text-warning border-warning/40"

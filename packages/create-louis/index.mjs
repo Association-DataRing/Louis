@@ -375,6 +375,17 @@ const ENV_KEY_VARS = {
 };
 const OLLAMA_URL = "http://localhost:11434/v1";
 
+/**
+ * Adresse à écrire dans la configuration de Louis. Le terminal joint Ollama par
+ * `localhost`, mais dans le conteneur ce nom désigne le conteneur lui-même.
+ */
+function toContainerUrl(url) {
+  return (url || "").replace(
+    /^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i,
+    "$1host.docker.internal"
+  );
+}
+
 /** Endpoint OpenAI-compatible : renvoie les ids de modèles servis. */
 async function listEndpointModels(baseUrl, apiKey, timeoutMs = 1500) {
   try {
@@ -606,7 +617,7 @@ function writeEnvFile(envPath, cfg) {
   if (cfg.version && cfg.version !== "latest")
     lines.push("LOUIS_VERSION=" + cfg.version);
   if (cfg.embedding?.baseUrl) {
-    lines.push("LOUIS_EMBEDDING_BASE_URL=" + cfg.embedding.baseUrl);
+    lines.push("LOUIS_EMBEDDING_BASE_URL=" + toContainerUrl(cfg.embedding.baseUrl));
     lines.push("LOUIS_EMBEDDING_MODEL=" + (cfg.embedding.model || ""));
     lines.push("LOUIS_EMBEDDING_API_KEY=" + (cfg.embedding.apiKey || ""));
   }
@@ -670,7 +681,7 @@ function seedSetup(installDir, admin, provider) {
     envLines.push("SEED_PROVIDER_TYPE=" + provider.type);
     envLines.push("SEED_PROVIDER_LABEL=" + provider.label);
     envLines.push("SEED_PROVIDER_API_KEY=" + provider.apiKey);
-    envLines.push("SEED_PROVIDER_BASE_URL=" + (provider.baseUrl || ""));
+    envLines.push("SEED_PROVIDER_BASE_URL=" + toContainerUrl(provider.baseUrl));
     envLines.push("SEED_PROVIDER_TEST_STATUS=" + (provider.testStatus || "skipped"));
     if (provider.model) {
       envLines.push("SEED_MODEL_ID=" + provider.model.id);
@@ -874,10 +885,12 @@ async function main() {
   );
   if (interactive && (await confirmPrompt("Configurer les options avancées (IA souveraine, durcissement) ?", { def: false }))) {
     if (await confirmPrompt("Utiliser un backend d'embedding auto-hébergé (Ollama/vLLM/TEI) ?", { def: false })) {
-      const baseUrl = await textPrompt("  Embedding — base URL (OpenAI-compatible)", { def: "http://localhost:11434/v1" });
-      const model = await textPrompt("  Embedding — modèle (vecteurs de dimension 1024)", { def: "" });
-      const apiKey = await textPrompt("  Embedding — clé API (vide si aucune)", { def: "", mask: true });
+      const baseUrl = await textPrompt("  Embedding : base URL (OpenAI-compatible)", { def: OLLAMA_URL });
+      const model = await textPrompt("  Embedding : modèle (vecteurs de dimension 1024)", { def: "bge-m3" });
+      const apiKey = await textPrompt("  Embedding : clé API (vide si aucune)", { def: "", mask: true });
       cfg.embedding = { baseUrl, model, apiKey };
+      if (process.platform === "linux" && toContainerUrl(baseUrl) !== baseUrl)
+        info(dim("Sous Linux, Ollama doit accepter les connexions de Docker : OLLAMA_HOST=0.0.0.0, port 11434 fermé au réseau par le pare-feu."));
     }
     cfg.ssrfStrict = await confirmPrompt("Durcir la garde SSRF (déploiement mutualisé — bloque localhost/LAN) ?", { def: false });
   }

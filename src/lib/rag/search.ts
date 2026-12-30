@@ -1,6 +1,10 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { embedQuery, NoEmbeddingProviderError } from "./embed";
+import {
+  embeddingModelId,
+  embedQuery,
+  NoEmbeddingProviderError,
+} from "./embed";
 
 export type RagHit = {
   documentId: string;
@@ -89,6 +93,7 @@ export async function ragSearch(
       FROM document_chunks dc
       JOIN documents d ON d.id = dc.document_id
       WHERE ${scope} AND dc.embedding IS NOT NULL
+        AND (dc.embedding_model IS NULL OR dc.embedding_model = ${embeddingModelId()})
       ORDER BY dc.embedding <=> (SELECT vec FROM q)
       LIMIT ${candidates}
     ),

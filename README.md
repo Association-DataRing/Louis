@@ -123,6 +123,7 @@ par document (XChaCha20), lui-même enveloppé par la master key AES-256-GCM.
 Les embeddings ne sont plus liés à Mistral uniquement. Trois variables `.env`
 suffisent pour pointer vers n'importe quel endpoint compatible
 (`LOUIS_EMBEDDING_BASE_URL`, `LOUIS_EMBEDDING_MODEL`, `LOUIS_EMBEDDING_API_KEY`).
+Mode d'emploi : [Tout garder en local](docs/configuration/providers.md#tout-garder-en-local).
 
 ### Téléchargement de documents
 
@@ -527,7 +528,7 @@ Sept types de providers sont supportés :
 
 | Provider | Souveraineté | Embeddings | Note |
 |---|---|---|---|
-| **Mistral** | 🇫🇷 FR | ✅ | Recommandé. Le seul à fournir aussi les embeddings du RAG en v0.1. |
+| **Mistral** | 🇫🇷 FR | ✅ | Recommandé. La même clé sert au chat et à la recherche dans les documents. |
 | **Scaleway** | 🇫🇷 FR | — | OpenAI-compatible. |
 | **OVHcloud** | 🇫🇷 FR | — | Endpoints AI par modèle. |
 | **Albert** (Etalab) | 🇫🇷 FR | — | Modèles souverains de l'État français. |

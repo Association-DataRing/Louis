@@ -14,10 +14,11 @@ Pendant l'upload, Louis :
 1. Stocke le binaire dans S3
 2. Extrait le texte (pdf-parse / mammoth / texte direct)
 3. Découpe en chunks ~1k tokens
-4. Embedde avec Mistral (si clé active)
+4. Vectorise les chunks (modèle local ou Mistral)
 5. Insert dans `document_chunks` pour le RAG
 
-Si pas de clé Mistral active : statut `no_mistral_key`, le document est
+Sans clé Mistral ni [modèle local](../configuration/providers.md#tout-garder-en-local) :
+le document est
 stocké et lisible, mais pas indexé en RAG (vous pouvez toujours le joindre
 au chat via le trombone — son texte ira dans le system prompt).
 

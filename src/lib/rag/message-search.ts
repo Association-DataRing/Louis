@@ -1,8 +1,14 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { messageChunks } from "@/db/schema";
+import { conversations, messageChunks, messages } from "@/db/schema";
 import { chunkText } from "./chunk";
-import { embedQuery, embedTexts, NoEmbeddingProviderError } from "./embed";
+import {
+  embeddingModelId,
+  embedQuery,
+  embedTexts,
+  isStaleEmbedding,
+  NoEmbeddingProviderError,
+} from "./embed";
 
 export type MessageHit = {
   conversationId: string;
@@ -74,6 +80,7 @@ export async function searchProjectMessages(
       JOIN messages m ON m.id = mc.message_id
       JOIN conversations c ON c.id = m.conversation_id
       WHERE ${scope} AND mc.embedding IS NOT NULL
+        AND (mc.embedding_model IS NULL OR mc.embedding_model = ${embeddingModelId()})
       ORDER BY mc.embedding <=> (SELECT vec FROM q)
       LIMIT ${candidates}
     ),
@@ -104,7 +111,7 @@ export async function searchProjectMessages(
 
 /**
  * Indexe le contenu d'un message dans message_chunks pour le RAG conversations.
- * Best-effort : sans clé Mistral active, on saute silencieusement (le RAG
+ * Best-effort : sans backend d'embedding, on saute silencieusement (le RAG
  * documents a la même contrainte). Ne lève jamais — l'indexation ne doit pas
  * faire échouer l'enregistrement d'un message.
  */
@@ -123,10 +130,55 @@ export async function indexMessageForProject(
         chunkIndex: i,
         content: c,
         embedding: embeddings[i],
+        embeddingModel: embeddingModelId(),
       }))
     );
   } catch (err) {
     if (err instanceof NoEmbeddingProviderError) return;
     // Autres erreurs (réseau, quota embeddings…) : on n'interrompt pas le chat.
+  }
+}
+
+/**
+ * Recalcule les vecteurs des conversations de l'utilisateur après un changement
+ * de modèle d'embedding. Le texte des chunks ne change pas : seuls les vecteurs
+ * sont remplacés, par lots, donc une panne en cours de route garde l'acquis.
+ */
+export async function reindexUserMessages(
+  userId: string,
+  { onlyStale }: { onlyStale: boolean }
+): Promise<boolean> {
+  const chunks = await db
+    .select({ id: messageChunks.id, content: messageChunks.content })
+    .from(messageChunks)
+    .innerJoin(messages, eq(messages.id, messageChunks.messageId))
+    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+    .where(
+      and(
+        eq(conversations.userId, userId),
+        onlyStale ? isStaleEmbedding(messageChunks.embeddingModel) : undefined
+      )
+    );
+
+  const BATCH = 64;
+  try {
+    for (let i = 0; i < chunks.length; i += BATCH) {
+      const batch = chunks.slice(i, i + BATCH);
+      const embeddings = await embedTexts(
+        userId,
+        batch.map((c) => c.content)
+      );
+      await db.transaction(async (tx) => {
+        for (const [j, c] of batch.entries()) {
+          await tx
+            .update(messageChunks)
+            .set({ embedding: embeddings[j], embeddingModel: embeddingModelId() })
+            .where(eq(messageChunks.id, c.id));
+        }
+      });
+    }
+    return true;
+  } catch {
+    return false;
   }
 }

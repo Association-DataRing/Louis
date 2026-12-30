@@ -8,10 +8,10 @@ import { bofipSearch } from "./bofip";
 import { listActiveConnectorTypes } from "./runtime";
 import { ragSearch } from "@/lib/rag/search";
 import { searchProjectMessages } from "@/lib/rag/message-search";
-import { NoEmbeddingProviderError } from "@/lib/rag/embed";
+import { hasEmbeddingBackend, NoEmbeddingProviderError } from "@/lib/rag/embed";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { documentChunks, documents, providerKeys } from "@/db/schema";
+import { documentChunks, documents } from "@/db/schema";
 import { runTool, toolError, toolOk } from "@/lib/tools/result";
 import { generateAndStore, storeBuffer } from "@/lib/docgen";
 import { buildRunCodeTool, codeExecutionEnabled } from "@/lib/sandbox/tool";
@@ -68,20 +68,8 @@ export async function buildToolsForUser(
   const generatedDocFolderId = scope?.folderId ?? null;
 
   // search_documents : disponible si l'utilisateur a au moins un chunk
-  // indexé ET une clé Mistral active (requise pour embedder la requête).
-  const hasMistral = await db
-    .select({ id: providerKeys.id })
-    .from(providerKeys)
-    .where(
-      and(
-        eq(providerKeys.userId, userId),
-        eq(providerKeys.type, "mistral"),
-        eq(providerKeys.isActive, true)
-      )
-    )
-    .limit(1);
-
-  if (hasMistral.length > 0) {
+  // indexé ET un backend d'embedding (requis pour vectoriser la requête).
+  if (await hasEmbeddingBackend(userId)) {
     // R9 : comptage SCOPÉ à l'utilisateur (et au projet si scope). Un
     // `$count(documentChunks)` global proposait search_documents à un user
     // sans aucun document dès qu'un AUTRE tenant avait indexé quelque chose
@@ -140,7 +128,7 @@ export async function buildToolsForUser(
               if (err instanceof NoEmbeddingProviderError) {
                 return toolError(
                   "config",
-                  "La recherche documentaire nécessite une clé Mistral active. Activez-la dans /providers."
+                  "La recherche documentaire nécessite un modèle d'embedding : endpoint local configuré par l'administrateur, ou clé Mistral active dans Paramètres > Providers."
                 );
               }
               throw err;
@@ -186,7 +174,7 @@ export async function buildToolsForUser(
               if (err instanceof NoEmbeddingProviderError) {
                 return toolError(
                   "config",
-                  "La recherche dans l'historique nécessite une clé Mistral active. Activez-la dans /providers."
+                  "La recherche dans l'historique nécessite un modèle d'embedding : endpoint local configuré par l'administrateur, ou clé Mistral active dans Paramètres > Providers."
                 );
               }
               throw err;

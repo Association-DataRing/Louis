@@ -48,6 +48,8 @@
     "indexed": "indexé · {count}",
     "embeddingNotConfigured": "embedding non configuré",
     "notIndexed": "non indexé",
+    "staleIndex": "à réindexer",
+    "staleIndexHint": "Indexé avec un autre modèle d'embedding : la recherche sémantique n'est plus fiable sur ce document.",
     "projectFallback": "projet",
     "charCount": "{count}k caractères",
     "actionsAria": "Actions",
@@ -68,7 +70,7 @@
     "networkError": "Erreur réseau.",
     "olderVersions": "{count, plural, one {# version antérieure} other {# versions antérieures}}",
     "toastIndexed": "{count, plural, one {Document indexé (# segment).} other {Document indexé (# segments).}}",
-    "toastNoMistralKey": "Aucune clé Mistral active — impossible d'indexer.",
+    "toastNoMistralKey": "Indexation impossible : ajoutez une clé Mistral, ou demandez à votre administrateur de configurer un modèle d'embedding local.",
     "toastNoText": "Aucun texte exploitable à indexer.",
     "toastIndexFailed": "Échec de l'indexation."
   },
@@ -87,10 +89,11 @@
     "emptyRootBody": "Importez vos premiers fichiers — Louis en extrait le texte automatiquement. Vous pourrez ensuite les attacher à une conversation pour interroger leur contenu.",
     "emptyFolderBody": "Aucun document ni sous-dossier ici. Utilisez Importer ou Nouveau dossier.",
     "formatsTitle": "Formats acceptés",
-    "formatsBody": "PDF, DOCX et texte brut. Limite : 25 Mo par fichier, ~500 000 caractères extraits (au-delà, l'extraction est tronquée). Chaque document est indexé pour la recherche sémantique (RAG) dès qu'une clé Mistral active est configurée."
+    "formatsBody": "PDF, DOCX et texte brut. Limite : 25 Mo par fichier, ~500 000 caractères extraits (au-delà, l'extraction est tronquée). Chaque document est indexé pour la recherche sémantique (RAG) dès qu'un modèle d'embedding est disponible : endpoint local configuré par l'administrateur, ou clé Mistral active."
   },
   "reindexAll": {
-    "noKey": "Aucune clé d'embedding active — impossible d'indexer.",
+    "noKey": "Aucun modèle d'embedding disponible : impossible d'indexer.",
+    "messagesFailed": "Documents à jour, mais l'historique des conversations n'a pas pu être réindexé.",
     "allIndexed": "Tous les documents sont déjà indexés.",
     "partial": "{indexed, plural, one {# document indexé} other {# documents indexés}}, {failed} en échec.",
     "success": "{count, plural, one {# document indexé.} other {# documents indexés.}}",

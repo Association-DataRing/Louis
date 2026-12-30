@@ -437,6 +437,7 @@
     },
     "currentEngine": "Engine currently in use: {engine}",
     "degraded": "No OCR/vision key configured: Louis uses local Tesseract (sovereign and free, but lower quality on legal text, tables and handwriting). For much better quality, add a Mistral key (dedicated OCR) or a vision provider key (OpenRouter, OpenAI, Anthropic…) in <providers>Providers</providers>.",
+    "remote": "Scanned PDFs are sent to {provider} to be read. To keep everything on your own infrastructure, choose Tesseract or a local vision model.",
     "legend": "OCR engine",
     "mode": {
       "auto": {

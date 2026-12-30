@@ -48,6 +48,8 @@
     "indexed": "indexed · {count}",
     "embeddingNotConfigured": "embedding not configured",
     "notIndexed": "not indexed",
+    "staleIndex": "needs reindexing",
+    "staleIndexHint": "Indexed with a different embedding model: semantic search is no longer reliable on this document.",
     "projectFallback": "project",
     "charCount": "{count}k characters",
     "actionsAria": "Actions",
@@ -68,7 +70,7 @@
     "networkError": "Network error.",
     "olderVersions": "{count, plural, one {# previous version} other {# previous versions}}",
     "toastIndexed": "{count, plural, one {Document indexed (# segment).} other {Document indexed (# segments).}}",
-    "toastNoMistralKey": "No active Mistral key — cannot index.",
+    "toastNoMistralKey": "Cannot index: add a Mistral key, or ask your administrator to configure a local embedding model.",
     "toastNoText": "No usable text to index.",
     "toastIndexFailed": "Indexing failed."
   },
@@ -87,10 +89,11 @@
     "emptyRootBody": "Import your first files — Louis extracts the text automatically. You can then attach them to a conversation to query their contents.",
     "emptyFolderBody": "No documents or subfolders here. Use Import or New folder.",
     "formatsTitle": "Accepted formats",
-    "formatsBody": "PDF, DOCX and plain text. Limit: 25 MB per file, ~500,000 extracted characters (beyond that, extraction is truncated). Each document is indexed for semantic search (RAG) as soon as an active Mistral key is configured."
+    "formatsBody": "PDF, DOCX and plain text. Limit: 25 MB per file, ~500,000 extracted characters (beyond that, extraction is truncated). Each document is indexed for semantic search (RAG) as soon as an embedding model is available: a local endpoint configured by the administrator, or an active Mistral key."
   },
   "reindexAll": {
-    "noKey": "No active embedding key — cannot index.",
+    "noKey": "No embedding model available: cannot index.",
+    "messagesFailed": "Documents are up to date, but conversation history could not be reindexed.",
     "allIndexed": "All documents are already indexed.",
     "partial": "{indexed, plural, one {# document indexed} other {# documents indexed}}, {failed} failed.",
     "success": "{count, plural, one {# document indexed.} other {# documents indexed.}}",

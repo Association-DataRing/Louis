@@ -10,7 +10,11 @@ import {
 } from "@/lib/extract";
 import { ocrPdf } from "@/lib/ocr";
 import { chunkText } from "@/lib/rag/chunk";
-import { embedTexts, NoEmbeddingProviderError } from "@/lib/rag/embed";
+import {
+  embeddingModelId,
+  embedTexts,
+  NoEmbeddingProviderError,
+} from "@/lib/rag/embed";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import {
   userCanAccessDocument,
@@ -251,6 +255,7 @@ export async function POST(req: Request) {
             chunkIndex: i,
             content,
             embedding: embeddings[i],
+            embeddingModel: embeddingModelId(),
           }))
         );
         indexedChunks = chunks.length;

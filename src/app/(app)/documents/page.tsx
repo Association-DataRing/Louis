@@ -9,11 +9,11 @@ import {
   documents,
   documentChunks,
   documentFolders,
-  providerKeys,
   projects,
   type Document,
   type DocumentFolder,
 } from "@/db/schema";
+import { hasEmbeddingBackend, isStaleEmbedding } from "@/lib/rag/embed";
 import { Badge } from "@/components/ui/badge";
 import { UploadButton } from "./upload-button";
 import { ReindexAllButton } from "./reindex-all-button";
@@ -46,7 +46,7 @@ export default async function DocumentsPage({
     projectList,
     currentFolder,
     chunkCountRows,
-    mistralKeys,
+    canEmbed,
   ] = await Promise.all([
     db
       .select()
@@ -81,32 +81,22 @@ export default async function DocumentsPage({
       .select({
         documentId: documentChunks.documentId,
         n: sql<number>`count(*)::int`,
+        stale: sql<boolean>`bool_or(${isStaleEmbedding(documentChunks.embeddingModel)})`,
       })
       .from(documentChunks)
       .innerJoin(documents, eq(documents.id, documentChunks.documentId))
       .where(eq(documents.userId, userId))
       .groupBy(documentChunks.documentId),
-    db
-      .select({ id: providerKeys.id })
-      .from(providerKeys)
-      .where(
-        and(
-          eq(providerKeys.userId, userId),
-          eq(providerKeys.type, "mistral"),
-          eq(providerKeys.isActive, true)
-        )
-      )
-      .limit(1),
+    hasEmbeddingBackend(userId),
   ]);
 
-  // Transparence RAG : chunks par doc + disponibilité d'un backend d'embedding.
-  // L'embedding fonctionne si : clé Mistral BYOK active OU LOUIS_EMBEDDING_BASE_URL
-  // configuré (endpoint OpenAI-compatible auto-hébergé ou OpenRouter via .env).
+  // Transparence RAG : chunks par doc, et index devenus obsolètes.
   const chunkCountByDoc = new Map<string, number>(
     chunkCountRows.map((r) => [r.documentId, r.n])
   );
-  const hasMistralKey =
-    mistralKeys.length > 0 || !!process.env.LOUIS_EMBEDDING_BASE_URL?.trim();
+  const staleDocs = new Set(
+    chunkCountRows.filter((r) => r.stale).map((r) => r.documentId)
+  );
 
   // Construit la breadcrumb en remontant via parentFolderId.
   const folderById = new Map<string, DocumentFolder>(
@@ -248,7 +238,8 @@ export default async function DocumentsPage({
                   folders={allFolders}
                   versions={fv.older}
                   chunkCount={chunkCountByDoc.get(fv.latest.id) ?? 0}
-                  hasMistralKey={hasMistralKey}
+                  staleIndex={staleDocs.has(fv.latest.id)}
+                  canEmbed={canEmbed}
                 />
               </li>
             ))}

@@ -1,14 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, not, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
 import { documents, documentFolders, documentChunks } from "@/db/schema";
 import { deleteObject } from "@/lib/storage";
 import { recordAudit } from "@/lib/audit";
+import { isStaleEmbedding } from "@/lib/rag/embed";
 import { reindexDocument, type ReindexResult } from "@/lib/rag/index-document";
+import { reindexUserMessages } from "@/lib/rag/message-search";
 import { diffLines, collapseDiff, type DisplayOp } from "@/lib/diff/line-diff";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import {
@@ -48,7 +50,7 @@ export async function deleteDocument(id: string): Promise<void> {
   revalidatePath("/chat");
 }
 
-/** R6 : réindexation RAG d'un document (recovery après ajout de clé Mistral
+/** R6 : réindexation RAG d'un document (reprise après ajout d'un backend
  * ou échec d'embedding). Idempotent — remplace les chunks existants. */
 export async function reindexDocumentAction(
   documentId: string
@@ -61,12 +63,17 @@ export async function reindexDocumentAction(
 
 /** R6 : réindexe les documents de l'utilisateur.
  * Par défaut (`onlyUnindexed: true`), ignore les documents déjà indexés
- * (qui ont au moins un chunk) — utile après ajout de clé Mistral.
- * `onlyUnindexed: false` force la ré-indexation complète (après changement
- * de modèle d'embedding). */
+ * avec le modèle d'embedding en vigueur. `onlyUnindexed: false` force la
+ * ré-indexation complète. Les conversations de projet suivent. */
 export async function reindexAllDocumentsAction(
   opts: { onlyUnindexed?: boolean } = {}
-): Promise<{ indexed: number; failed: number; noKey: boolean; skipped: number }> {
+): Promise<{
+  indexed: number;
+  failed: number;
+  noKey: boolean;
+  skipped: number;
+  messagesOk: boolean;
+}> {
   const { onlyUnindexed = true } = opts;
   const userId = await requireUserId();
 
@@ -91,7 +98,12 @@ export async function reindexAllDocumentsAction(
       .selectDistinct({ id: documentChunks.documentId })
       .from(documentChunks)
       .innerJoin(documents, eq(documentChunks.documentId, documents.id))
-      .where(eq(documents.userId, userId));
+      .where(
+        and(
+          eq(documents.userId, userId),
+          not(isStaleEmbedding(documentChunks.embeddingModel))
+        )
+      );
     const indexedSet = new Set(indexedRows.map((r) => r.id));
     const unindexed = allDocs.filter((d) => !indexedSet.has(d.id));
     skipped = allDocs.length - unindexed.length;
@@ -109,8 +121,11 @@ export async function reindexAllDocumentsAction(
       if (r.reason === "no_mistral_key") noKey = true;
     }
   }
+  const messagesOk = await reindexUserMessages(userId, {
+    onlyStale: onlyUnindexed,
+  });
   revalidatePath("/documents");
-  return { indexed, failed, noKey, skipped };
+  return { indexed, failed, noKey, skipped, messagesOk };
 }
 
 const folderNameSchema = z.string().trim().min(1).max(80);

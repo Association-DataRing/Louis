@@ -23,7 +23,9 @@ export function ReindexAllButton() {
       const r = await reindexAllDocumentsAction({ onlyUnindexed });
       if (r.noKey && r.indexed === 0 && r.skipped === 0) {
         toast.error(t("noKey"));
-      } else if (r.indexed === 0 && r.skipped > 0) {
+      } else if (r.failed === 0 && !r.messagesOk) {
+        toast.warning(t("messagesFailed"));
+      } else if (r.failed === 0 && r.indexed === 0 && r.skipped > 0) {
         toast.success(t("allIndexed"));
       } else if (r.failed > 0) {
         toast.warning(t("partial", { indexed: r.indexed, failed: r.failed }));

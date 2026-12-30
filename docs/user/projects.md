@@ -57,7 +57,8 @@ créée d'emblée rattachée au projet, avec le périmètre RAG correspondant.
   simplement « rien trouvé » plutôt que de retomber sur tous vos
   documents — c'est volontaire, pour éviter toute fuite inter-projets.
 - L'indexation de l'historique des conversations (pour la recherche
-  croisée intra-projet) nécessite une **clé Mistral active**. Sans elle,
+  croisée intra-projet) nécessite une **clé Mistral active** ou un
+  [modèle local](../configuration/providers.md#tout-garder-en-local). Sans cela,
   l'indexation est ignorée silencieusement.
 - Hors projet, le comportement historique reste inchangé : l'IA voit
   l'ensemble de vos documents.

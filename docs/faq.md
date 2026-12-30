@@ -73,13 +73,14 @@ Pour les sous-traitants :
 
 ### Pourquoi Mistral est-il "recommandé en premier" ?
 
-Parce que Mistral est le seul provider qui fournit aussi les
-**embeddings** nécessaires au RAG en v0.1 (`mistral-embed`, vecteurs
-de 1024 dimensions). Sans clé Mistral active, vous pouvez chatter avec
-n'importe quel provider mais la **recherche sémantique dans vos
-documents** est désactivée.
+Parce qu'une seule clé suffit alors pour le chat et pour les
+**embeddings**, qui servent à la recherche dans vos documents
+(`mistral-embed`, vecteurs de 1024 dimensions). Les passages de vos
+documents sont dans ce cas envoyés à Mistral pour être vectorisés.
 
-À v0.1.x : support des embeddings OpenAI et Cohere comme alternatives.
+Ce n'est pas obligatoire : un modèle local (Ollama, vLLM, TEI) fait le
+même travail sans que rien ne sorte. Voir
+[Tout garder en local](./configuration/providers.md#tout-garder-en-local).
 
 ### Les sub-APIs Judilibre / JADE / INPI / BODACC sont-elles supportées ?
 

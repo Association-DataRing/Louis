@@ -437,6 +437,7 @@
     },
     "currentEngine": "Moteur actuellement utilisé : {engine}",
     "degraded": "Aucune clé OCR/vision configurée : Louis utilise Tesseract local (souverain et gratuit, mais de qualité moindre sur le juridique, les tableaux et le manuscrit). Pour une bien meilleure qualité, ajoutez une clé Mistral (OCR dédié) ou une clé d'un provider vision (OpenRouter, OpenAI, Anthropic…) dans <providers>Providers</providers>.",
+    "remote": "Les PDF scannés sont envoyés à {provider} pour être lus. Pour que rien ne sorte de votre infrastructure, choisissez Tesseract ou un modèle de vision local.",
     "legend": "Moteur OCR",
     "mode": {
       "auto": {

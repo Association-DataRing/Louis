@@ -7,6 +7,20 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-30 : recherche documentaire en local, sans clé Mistral
+
+- **Recherche** : avec un modèle d'embedding local et sans clé Mistral, les
+  documents étaient indexés mais l'IA n'avait pas l'outil pour les chercher.
+  Corrigé.
+- **Installeur** : une adresse `localhost` (Ollama détecté, embedding local) est
+  convertie en `host.docker.internal`, joignable depuis le conteneur, y compris
+  sous Linux.
+- **Modèle d'embedding local par défaut** : `bge-m3` (1024 dimensions) remplace
+  `nomic-embed-text` (768), refusé par la base.
+- **Changement de modèle** : les documents indexés avec l'ancien sont marqués « à
+  réindexer ». La réindexation couvre aussi les conversations de projet.
+- **OCR** : la page de réglage indique à quel provider partent les PDF scannés.
+
 ### 2026-12-23 : les agents exécutent du code dans un bac à sable
 
 - **Nouvel outil `run_code`** : un agent écrit du Python pour créer un classeur

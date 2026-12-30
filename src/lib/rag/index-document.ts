@@ -2,7 +2,11 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { documents, documentChunks } from "@/db/schema";
 import { chunkText } from "./chunk";
-import { embedTexts, NoEmbeddingProviderError } from "./embed";
+import {
+  embeddingModelId,
+  embedTexts,
+  NoEmbeddingProviderError,
+} from "./embed";
 import { decryptDocumentText } from "@/lib/document-crypto";
 
 export type ReindexResult =
@@ -15,8 +19,8 @@ export type ReindexResult =
 
 /**
  * (Ré)indexe un document : supprime ses chunks existants puis recalcule
- * chunks + embeddings et les réinsère. Best-effort — l'absence de clé Mistral
- * active est signalée explicitement (`no_mistral_key`) pour alimenter l'UI de
+ * chunks + embeddings et les réinsère. Best-effort : l'absence de backend
+ * d'embedding est signalée explicitement (`no_mistral_key`) pour alimenter l'UI de
  * transparence RAG. Vérifie la propriété (userId) avant toute opération.
  */
 export async function reindexDocument(
@@ -63,6 +67,7 @@ export async function reindexDocument(
       chunkIndex: i,
       content,
       embedding: embeddings[i],
+      embeddingModel: embeddingModelId(),
     }))
   );
   return { ok: true, chunks: chunks.length };
