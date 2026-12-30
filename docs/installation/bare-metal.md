@@ -41,6 +41,10 @@ npm start
 
 L'app écoute sur `http://localhost:3000` (configurable via `PORT`).
 
+> `npm start` suffit pour essayer. En service permanent, utilisez le serveur
+> autonome décrit dans [Process supervisor](#process-supervisor) : c'est celui de
+> l'image Docker.
+
 ## Reverse proxy
 
 Devant Louis, placer Caddy / Nginx / Traefik en HTTPS. Configurer :
@@ -48,6 +52,9 @@ Devant Louis, placer Caddy / Nginx / Traefik en HTTPS. Configurer :
 - `X-Forwarded-For` correctement (sinon rate-limit login devient global)
 - HSTS (déjà servi par Louis en `NODE_ENV=production`, mais doublez en proxy)
 - WebSocket / SSE upstream pour les streams chat
+- `AUTH_URL=https://louis.exemple.fr` côté Louis, puis redémarrer. Sans elle, le
+  cookie de session n'est pas `Secure`. Avec elle, la connexion ne marche plus
+  que par cette adresse.
 
 Exemple Caddy minimal :
 
@@ -62,7 +69,16 @@ louis.exemple.fr {
 
 ## Process supervisor
 
-En prod, utilisez systemd / pm2 / runit. Exemple systemd :
+En prod, utilisez systemd / pm2 / runit. `next build` ne met ni `public` ni les
+fichiers statiques dans le serveur autonome. Sans cette copie, à refaire après
+chaque build, l'interface s'affiche sans style ni JavaScript :
+
+```bash
+cp -r public .next/standalone/
+cp -r .next/static .next/standalone/.next/
+```
+
+Exemple systemd :
 
 ```ini
 [Unit]
@@ -84,11 +100,14 @@ WantedBy=multi-user.target
 
 ## Mise à jour
 
+Sauvegarder d'abord la base (cf. [`../admin/backups.md`](../admin/backups.md)).
+
 ```bash
 git pull
 npm ci
-npm run db:setup       # appliquer les migrations Drizzle
+npx tsx scripts/setup-db.ts && npx tsx scripts/migrate-schema.ts   # refuse d'effacer des données
 npm run build
+cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/
 # redémarrer le process
 systemctl restart louis
 ```

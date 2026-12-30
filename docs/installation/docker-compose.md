@@ -71,6 +71,9 @@ docker build -t louis:prod .
 docker run --rm -p 3000:3000 --env-file .env.prod louis:prod
 ```
 
+Derrière un proxy HTTPS, définir `AUTH_URL=https://votre-domaine` dans
+`.env.prod`, sinon le cookie de session n'est pas `Secure`.
+
 L'image bundle Next.js en mode `standalone` (~250 MB final). Pointer les
 services externes (Postgres managé, Redis managé, S3, Gotenberg) via les
 variables d'environnement — cf. [`../configuration/env-vars.md`](../configuration/env-vars.md).

@@ -2,22 +2,23 @@
 
 ## PISTE
 
-Plateforme commune de la DILA pour accéder à Légifrance, Judilibre, JADE,
-INPI et BODACC via OAuth.
+Plateforme commune de la DILA pour accéder à Légifrance, Judilibre et BOFIP via
+OAuth. BODACC est interrogé en données ouvertes, sans clé.
 
 - **Inscription** : https://piste.gouv.fr/
 - **Documents** : créer une application, récupérer `client_id` et `client_secret`
 - **Configuration Louis** : Settings → Connecteurs → "Ajouter PISTE"
 
-### Couverture v0.1
+### Couverture
 
-| Sub-API PISTE | Statut |
+| Source | Statut |
 |---|---|
 | Légifrance | 🟢 Implémenté (`legifrance_search`) |
-| Judilibre | ⚪ Planifié v0.1.x |
-| JADE | ⚪ Planifié v0.1.x |
-| INPI | ⚪ Planifié v0.1.x |
-| BODACC | ⚪ Planifié v0.1.x |
+| Judilibre | 🟢 Implémenté (`judilibre_search`) |
+| BOFIP | 🟢 Implémenté (`bofip_search`) |
+| BODACC | 🟢 Implémenté (`bodacc_search`) |
+| JADE | ⚪ Planifié |
+| INPI | ⚪ Planifié |
 
 Voir [`../feature-status.md`](../feature-status.md) pour le détail.
 

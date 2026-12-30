@@ -6,26 +6,43 @@ name: Release
 # Workflow type :
 #   git tag -s v0.1.0 -m "Louis v0.1.0"
 #   git push origin v0.1.0
-#   => GitHub Release créée avec sbom.cdx.json en asset
+#   => tests, images `0.1.0`, puis `latest`, puis GitHub Release avec le SBOM
 
 on:
   push:
     tags:
       - "v*"
 
+# Lecture seule par défaut : seuls les jobs qui publient reçoivent plus.
 permissions:
-  contents: write
-  packages: write
+  contents: read
+
+# Une seule publication à la fois, toutes versions confondues : deux tags proches
+# ne peuvent pas se disputer `latest`. GitHub ne garde qu'une exécution en
+# attente : si un troisième tag arrive, relancer celle qu'il a annulée.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   release:
     name: Build SBOM and publish GitHub Release
+    needs: latest
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -59,6 +76,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: Louis ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ needs.latest.outputs.is_latest }}
           generate_release_notes: true
           files: |
             louis-sbom-${{ github.ref_name }}.cdx.json
@@ -89,16 +108,22 @@ jobs:
                 ghcr.io/association-dataring/louis-sandbox:<version>
 
   # Publication des images Docker sur GHCR : l'image app (standalone) et
-  # l'image migrate (drizzle-kit push one-shot) consommées par
+  # l'image migrate (schéma, one-shot) consommées par
   # docker-compose.prod.yml et l'installeur interactif (packages/create-louis).
   docker:
     name: Build and push Docker images (GHCR)
+    needs: ci
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up QEMU (arm64)
         uses: docker/setup-qemu-action@v3
@@ -127,27 +152,27 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=latest
 
       - name: Image metadata (migrate)
         id: meta_migrate
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}-migrate
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=latest
 
       - name: Image metadata (sandbox)
         id: meta_sandbox
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}-sandbox
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=latest
 
       - name: Build and push sandbox image
         uses: docker/build-push-action@v6
@@ -183,3 +208,53 @@ jobs:
           labels: ${{ steps.meta_migrate.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # `latest` n'avance qu'une fois les trois images publiées, et seulement pour la
+  # plus haute version stable : ni préversion, ni correctif d'ancienne branche.
+  latest:
+    name: Move latest to this version
+    needs: docker
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      is_latest: ${{ steps.check.outputs.is_latest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare with published versions
+        id: check
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          highest="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ "$REF_NAME" = "$highest" ]; then is_latest=true; else is_latest=false; fi
+          echo "Plus haute version stable : ${highest:-aucune}. latest déplacé : $is_latest"
+          echo "is_latest=$is_latest" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        if: steps.check.outputs.is_latest == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # L'app en dernier : c'est elle que l'installeur interroge pour savoir
+      # quelle version télécharger.
+      - name: Tag images as latest
+        if: steps.check.outputs.is_latest == 'true'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for name in "$image-sandbox" "$image-migrate" "$image"; do
+            docker buildx imagetools create --tag "$name:latest" "$name:${REF_NAME#v}"
+          done

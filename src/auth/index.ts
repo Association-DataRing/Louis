@@ -94,10 +94,11 @@ export async function verifyPasswordStep(
 // login. On déduit donc le schéma de l'URL publique déclarée ; défaut =
 // non-secure (HTTP). Derrière un reverse proxy TLS, déclarez
 // AUTH_URL=https://votre-domaine pour réactiver les cookies Secure.
+// `||` et non `??` : docker-compose.prod.yml transmet AUTH_URL vide par défaut.
 const publicUrl =
-  process.env.AUTH_URL ??
-  process.env.NEXTAUTH_URL ??
-  process.env.NEXT_PUBLIC_APP_URL ??
+  process.env.AUTH_URL ||
+  process.env.NEXTAUTH_URL ||
+  process.env.NEXT_PUBLIC_APP_URL ||
   "";
 const useSecureCookies = publicUrl.startsWith("https://");
 

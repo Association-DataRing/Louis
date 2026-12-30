@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "packages/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/.next/**", "tests/e2e/**"],
     coverage: {
       reporter: ["text", "html"],

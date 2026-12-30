@@ -4,6 +4,7 @@ import {
   text,
   timestamp,
   jsonb,
+  index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { users } from "./users";
@@ -50,7 +51,7 @@ export const tabularReviews = pgTable("tabular_reviews", {
   columns: jsonb("columns").$type<ReviewColumn[]>().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (t) => [index("tabular_reviews_user_idx").on(t.userId)]);
 
 export const reviewRowStatusValues = [
   "pending",
@@ -83,6 +84,8 @@ export const tabularReviewRows = pgTable(
       t.reviewId,
       t.documentId
     ),
+    // Suppression d'un document : cascade sans parcourir toute la table.
+    index("tabular_review_rows_document_idx").on(t.documentId),
   ]
 );
 

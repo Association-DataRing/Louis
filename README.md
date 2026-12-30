@@ -419,6 +419,7 @@ au démarrage. Contrairement à avant, le **compte administrateur et la premièr
 clé IA se créent directement dans le terminal** (l'assistant navigateur
 `/setup` reste disponible en repli). Détails, mode non-interactif et mise à
 jour : [docs/installation/one-command.md](./docs/installation/one-command.md).
+Derrière un proxy HTTPS, définissez `AUTH_URL` ([accès distant](./docs/installation/one-command.md#accès-distant)).
 
 > Un seul prérequis : **Node.js ≥ 18** (pour lancer l'installeur). Docker, lui,
 > est installé automatiquement s'il manque ([Docker Desktop](https://docs.docker.com/get-docker/)

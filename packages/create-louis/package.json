@@ -13,6 +13,8 @@
   },
   "files": [
     "index.mjs",
+    "backup.sh",
+    "restore.sh",
     "README.md"
   ],
   "repository": {
