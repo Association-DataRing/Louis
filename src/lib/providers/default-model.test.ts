@@ -1,8 +1,13 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { guardedFetch } from "@/lib/guarded-fetch";
 import type { ProviderKey } from "@/db/schema";
 
+vi.mock("@/lib/guarded-fetch", async (original) => {
+  const { guardedFetch } = await original<typeof import("@/lib/guarded-fetch")>();
+  return { guardedFetch: vi.fn(guardedFetch) };
+});
 vi.mock("@/lib/crypto", () => ({
   tryDecrypt: () => ({ ok: true, value: "cle-test" }),
 }));
@@ -18,11 +23,11 @@ function serve(ids: string[]) {
   const mock = vi.fn<typeof fetch>(async () =>
     Response.json({ data: ids.map((id) => ({ id })) })
   );
-  vi.stubGlobal("fetch", mock);
+  vi.mocked(guardedFetch).mockImplementation(mock);
   return mock;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.mocked(guardedFetch).mockReset());
 
 describe("resolveDefaultModel", () => {
   it("prend le premier modèle de chat servi par l'endpoint", async () => {

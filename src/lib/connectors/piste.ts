@@ -61,6 +61,7 @@ async function getToken(userId: string): Promise<ToolResult<string>> {
       client_secret: creds.credentials.client_secret,
       scope: "openid",
     }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 
   if (!res.ok) {

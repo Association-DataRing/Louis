@@ -6,6 +6,7 @@ import type { LanguageModel } from "ai";
 import { db } from "@/db";
 import { providerKeys, type ProviderKey } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
+import { guardedFetch } from "@/lib/guarded-fetch";
 import { resolveDefaultModel } from "./live-catalog";
 
 export async function loadProviderKey(
@@ -75,11 +76,15 @@ export async function modelFromKey(
       const base =
         key.baseUrl?.trim() ||
         `https://${modelId.toLowerCase().replace(/[^a-z0-9]/g, "-")}.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1`;
-      return createOpenAI({ apiKey, baseURL: base }).chat(modelId);
+      return createOpenAI({ apiKey, baseURL: base, fetch: guardedFetch }).chat(modelId);
     }
     case "openai_compatible": {
       if (!key.baseUrl) throw new Error("baseUrl required for openai_compatible");
-      return createOpenAI({ apiKey, baseURL: key.baseUrl }).chat(modelId);
+      return createOpenAI({
+        apiKey,
+        baseURL: key.baseUrl,
+        fetch: guardedFetch,
+      }).chat(modelId);
     }
     case "openrouter": {
       // OpenRouter expose une API OpenAI-compatible avec un catalogue

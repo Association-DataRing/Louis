@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { McpServer, CachedMcpTool } from "@/db/schema/mcp-servers";
 import { decrypt } from "@/lib/crypto";
 import { assertSafeUrl } from "@/lib/net-guard";
+import { guardedFetch } from "@/lib/guarded-fetch";
 
 const CLIENT_INFO = { name: "louis", version: "0.0.1" };
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -49,15 +50,17 @@ async function buildTransport(server: McpServer) {
 
   if (server.transport === "sse") {
     return new SSEClientTransport(url, {
+      fetch: guardedFetch,
       requestInit: { headers },
       // SSE only allows headers via eventSourceInit on the wire.
       eventSourceInit: {
         fetch: (input, init) =>
-          fetch(input, { ...init, headers: { ...init?.headers, ...headers } }),
+          guardedFetch(input, { ...init, headers: { ...init?.headers, ...headers } }),
       },
     });
   }
   return new StreamableHTTPClientTransport(url, {
+    fetch: guardedFetch,
     requestInit: { headers },
   });
 }
