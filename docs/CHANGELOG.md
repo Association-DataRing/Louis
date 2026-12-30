@@ -26,6 +26,12 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   autre. Le dossier d'un projet ne se supprime plus avant le projet.
 - **Adresses saisies** (fournisseur, serveur MCP) : le contrôle porte sur
   l'adresse réellement jointe, redirections comprises.
+- **Connexion sans proxy** : tout le cabinet partageait un même compteur de dix
+  connexions par quart d'heure.
+- **Codes 2FA et codes de secours** : chacun ne sert qu'une fois, même envoyé
+  deux fois en même temps.
+- **Export du journal d'audit** : au-delà de 100 000 lignes, il est refusé avec
+  une explication, au lieu d'être tronqué sans prévenir.
 - **Outils MCP** : un nom trop long pour OpenAI est raccourci. Les noms complets
   déjà enregistrés restent valables.
 - **Chiffrement des anciens documents** : une coupure du script ne peut plus

@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
 import { ocrSettings } from "@/db/schema";
+import { loadProviderKey } from "@/lib/providers/factory";
 
 const schema = z
   .object({
@@ -38,6 +39,13 @@ export async function saveOcrSettings(
   }
 
   const { mode, providerKeyId, modelId } = parsed.data;
+  if (mode === "vision" && providerKeyId) {
+    try {
+      await loadProviderKey(userId, providerKeyId);
+    } catch {
+      return { ok: false, error: "Clé provider introuvable ou inactive." };
+    }
+  }
   // Hors mode vision, on n'enregistre pas de clé/modèle (cohérence).
   const row = {
     userId,

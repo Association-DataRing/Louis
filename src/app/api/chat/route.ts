@@ -3,7 +3,7 @@ import {
   createUIMessageStreamResponse,
   type UIMessage,
 } from "ai";
-import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, desc, DrizzleQueryError, eq, gt, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { log } from "@/lib/log";
@@ -611,6 +611,10 @@ export async function POST(req: Request) {
         error.message === "Failed to process successful response"
       ) {
         return "Le fournisseur a interrompu sa réponse. Réessayez.";
+      }
+      // Son message contient la requête SQL et ses valeurs : au journal seulement.
+      if (error instanceof DrizzleQueryError) {
+        return "Une erreur est survenue pendant la génération.";
       }
       return error instanceof Error && error.message
         ? error.message

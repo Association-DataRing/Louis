@@ -4,6 +4,8 @@ import { auditLog, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/permissions";
 import { labelForAction } from "@/lib/audit/labels";
 
+const MAX_ROWS = 100_000;
+
 /**
  * H21 : export du journal d'audit (CSV/JSON), filtres identiques à la page.
  * requireAdmin LÈVE une erreur → on la catch pour renvoyer un 403 propre
@@ -22,7 +24,7 @@ export async function GET(req: Request): Promise<Response> {
   const action = url.searchParams.get("action");
   const fromRaw = url.searchParams.get("from");
   const toRaw = url.searchParams.get("to");
-  const from = fromRaw ? new Date(fromRaw) : null;
+  const from = fromRaw ? new Date(`${fromRaw}T00:00:00`) : null;
   const to = toRaw ? new Date(`${toRaw}T23:59:59`) : null;
 
   const conds = [];
@@ -45,7 +47,15 @@ export async function GET(req: Request): Promise<Response> {
     .leftJoin(users, eq(users.id, auditLog.userId))
     .where(where)
     .orderBy(desc(auditLog.createdAt))
-    .limit(10_000);
+    .limit(MAX_ROWS + 1);
+
+  // Un export tronqué passerait pour complet.
+  if (rows.length > MAX_ROWS) {
+    return new Response(
+      `Plus de ${MAX_ROWS} lignes : réduisez la période, puis exportez en plusieurs fois.`,
+      { status: 413, headers: { "Content-Type": "text/plain; charset=utf-8" } }
+    );
+  }
 
   if (format === "json") {
     const payload = rows.map((r) => ({

@@ -5,6 +5,7 @@ import { documents, documentFolders } from "@/db/schema";
 import { uploadObject, deleteObject } from "@/lib/storage";
 import {
   extractText,
+  isDocxBomb,
   isSupportedContentType,
   ScannedPdfError,
 } from "@/lib/extract";
@@ -126,6 +127,11 @@ export async function POST(req: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (file.type.includes("wordprocessingml") && (await isDocxBomb(buffer))) {
+    return new Response("Document Word trop volumineux une fois décompressé.", {
+      status: 413,
+    });
+  }
   // Sanitize filename avant interpolation dans la storage key. Garde les
   // alphanumériques + . _ - tirets, tout le reste devient `_`. Coupe à 120
   // chars pour rester sous les limites usuelles des backends S3.

@@ -33,6 +33,8 @@ export const users = pgTable("users", {
   // `backupCodes` = codes de secours à usage unique, HACHÉS.
   totpSecret: text("totp_secret"),
   totpSecretPending: text("totp_secret_pending"),
+  // Pas de temps du dernier code accepté : un code ne sert qu'une fois.
+  totpLastStep: integer("totp_last_step"),
   totpEnabled: boolean("totp_enabled").default(false).notNull(),
   backupCodes: jsonb("backup_codes").$type<string[]>(),
   // Version d'identifiants : stampée dans le JWT à la connexion, incrémentée au

@@ -10,7 +10,10 @@
  * changer l'API : `log.warn("scope", message, meta)`.
  */
 
-const isProd = process.env.NODE_ENV === "production";
+// `window` : la page d'erreur journalise depuis le navigateur, où
+// process.stdout n'existe pas ; elle plantait à son tour en production.
+const isProd =
+  process.env.NODE_ENV === "production" && typeof window === "undefined";
 
 type Level = "debug" | "info" | "warn" | "error";
 

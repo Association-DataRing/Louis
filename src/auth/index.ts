@@ -3,11 +3,11 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
-import { openTotpSecret, sealTotpSecret, verifyTotp } from "@/lib/totp";
+import { matchTotp, openTotpSecret, sealTotpSecret } from "@/lib/totp";
 import { rateLimit, refundRateLimit } from "@/lib/rate-limit";
 import {
   createDeviceCookie,
@@ -249,15 +249,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               : "";
           let totpOk = false;
           const totpSecret = openTotpSecret(user.totpSecret);
-          if (totpSecret && verifyTotp(totpSecret, code)) {
-            totpOk = true;
-            // Secret enregistré en clair par une version antérieure.
-            if (totpSecret === user.totpSecret) {
-              await db
-                .update(users)
-                .set({ totpSecret: sealTotpSecret(totpSecret) })
-                .where(eq(users.id, user.id));
-            }
+          const step = totpSecret ? matchTotp(totpSecret, code) : null;
+          if (totpSecret && step !== null) {
+            // Condition dans l'UPDATE : deux connexions simultanées avec le même
+            // code ne passent pas toutes les deux.
+            const [accepted] = await db
+              .update(users)
+              .set({
+                totpLastStep: step,
+                // Secret enregistré en clair par une version antérieure.
+                ...(totpSecret === user.totpSecret
+                  ? { totpSecret: sealTotpSecret(totpSecret) }
+                  : {}),
+              })
+              .where(
+                and(
+                  eq(users.id, user.id),
+                  or(isNull(users.totpLastStep), lt(users.totpLastStep, step))
+                )
+              )
+              .returning({ id: users.id });
+            totpOk = !!accepted;
           } else if (
             code &&
             Array.isArray(user.backupCodes) &&
@@ -268,11 +280,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               if (await bcrypt.compare(normalized, user.backupCodes[i])) {
                 // Code de secours consommé → on le retire (usage unique).
                 const remaining = user.backupCodes.filter((_, j) => j !== i);
-                await db
+                const [used] = await db
                   .update(users)
                   .set({ backupCodes: remaining })
-                  .where(eq(users.id, user.id));
-                totpOk = true;
+                  .where(
+                    and(
+                      eq(users.id, user.id),
+                      eq(users.backupCodes, user.backupCodes)
+                    )
+                  )
+                  .returning({ id: users.id });
+                totpOk = !!used;
                 break;
               }
             }

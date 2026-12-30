@@ -94,18 +94,28 @@ export function verifyTotp(
   atMs: number = Date.now(),
   window = 1
 ): boolean {
+  return matchTotp(secret, token, atMs, window) !== null;
+}
+
+/** Comme verifyTotp, mais rend le pas de temps du code, pour refuser un rejeu. */
+export function matchTotp(
+  secret: string,
+  token: string,
+  atMs: number = Date.now(),
+  window = 1
+): number | null {
   const t = token.replace(/\s/g, "");
-  if (!/^\d{6}$/.test(t)) return false;
+  if (!/^\d{6}$/.test(t)) return null;
   const counter = Math.floor(atMs / 1000 / STEP_SECONDS);
   const sec = base32Decode(secret);
   const tBuf = Buffer.from(t);
   for (let w = -window; w <= window; w++) {
     const candidate = Buffer.from(hotp(sec, counter + w));
     if (candidate.length === tBuf.length && timingSafeEqual(candidate, tBuf)) {
-      return true;
+      return counter + w;
     }
   }
-  return false;
+  return null;
 }
 
 /** URI otpauth:// à entrer dans l'app d'authentification (clé manuelle). */

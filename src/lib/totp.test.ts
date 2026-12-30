@@ -4,6 +4,7 @@ import {
   openTotpSecret,
   sealTotpSecret,
   totpCode,
+  matchTotp,
   verifyTotp,
   otpauthUri,
   generateBackupCodes,
@@ -41,6 +42,15 @@ describe("totp", () => {
     expect(verifyTotp(s, "000000", at)).toBe(false);
     expect(verifyTotp(s, "abc", at)).toBe(false);
     expect(verifyTotp(s, "1234567", at)).toBe(false);
+  });
+
+  it("rend le pas du code, pour refuser de l'accepter deux fois", () => {
+    const secret = generateTotpSecret();
+    const at = 1_700_000_000_000;
+    const step = Math.floor(at / 30_000);
+    expect(matchTotp(secret, totpCode(secret, at), at)).toBe(step);
+    expect(matchTotp(secret, totpCode(secret, at), at + 30_000)).toBe(step);
+    expect(matchTotp(secret, "abc", at)).toBeNull();
   });
 
   it("vecteur RFC : secret connu → code déterministe", () => {

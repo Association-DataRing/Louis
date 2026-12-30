@@ -18,16 +18,17 @@ export type LoginState = {
  * Extrait l'IP cliente depuis les headers de proxy. Priorité :
  *  - `x-forwarded-for` (premier segment)
  *  - `x-real-ip`
- *  - fallback "unknown" (ne déclenchera qu'un seul compteur partagé, ce qui
- *    est conservateur en cas de proxy mal configuré).
+ *  - sinon null : accès direct, sans proxy. Un compteur commun à tous
+ *    bloquerait le cabinet au bout de dix connexions ; le plafond par compte
+ *    (dans @/auth) reste, lui, toujours appliqué.
  */
-async function getClientIp(): Promise<string> {
+async function getClientIp(): Promise<string | null> {
   const h = await headers();
   const xff = h.get("x-forwarded-for");
   if (xff) return xff.split(",")[0].trim();
   const xri = h.get("x-real-ip");
   if (xri) return xri.trim();
-  return "unknown";
+  return null;
 }
 
 async function tooManyAttempts(resetAt: number): Promise<string> {
@@ -68,8 +69,9 @@ export async function loginAction(
   // mais c'est OK : le verrouillage temporaire est exactement ce qu'on veut.
   // Un appareil déjà connecté à ce compte n'a que son propre compteur (dans
   // @/auth) : l'IP est falsifiable, un tiers pourrait sinon bloquer le cabinet.
-  if (!(await knownDevice(email))) {
-    const rl = await rateLimit("login", await getClientIp());
+  const ip = await getClientIp();
+  if (ip && !(await knownDevice(email))) {
+    const rl = await rateLimit("login", ip);
     if (!rl.allowed) {
       return { step, error: await tooManyAttempts(rl.resetAt) };
     }

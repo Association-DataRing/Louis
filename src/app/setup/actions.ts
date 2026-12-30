@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { AuthError } from "next-auth";
+import { sql } from "drizzle-orm";
 import { getTranslations } from "next-intl/server";
 import { signIn } from "@/auth";
 import { db } from "@/db";
@@ -25,10 +26,9 @@ export type CreateAdminResult = { ok: true } | { ok: false; error: string };
  *
  * Ne fonctionne QUE sur une instance fraîche (zéro utilisateur) : dès qu'un
  * compte existe, l'action est verrouillée — /setup ne peut jamais servir à
- * créer un compte sur une instance déjà installée. La fenêtre de course
- * entre le check et l'insert est couverte par la contrainte UNIQUE sur
- * l'email ; deux inserts concurrents distincts sur une instance vierge ne
- * sont pas un scénario réel (un seul humain installe).
+ * créer un compte sur une instance déjà installée. La
+ * vérification est refaite sous verrou : deux envois simultanés ne créent pas
+ * deux administrateurs.
  */
 export async function createFirstAdmin(
   _prev: CreateAdminResult | null,
@@ -56,11 +56,16 @@ export async function createFirstAdmin(
 
   let userId: string;
   try {
-    const [created] = await db
-      .insert(users)
-      .values({ email, name, passwordHash, role: "admin" })
-      .returning({ id: users.id });
-    userId = created.id;
+    userId = await db.transaction(async (tx) => {
+      await tx.execute(sql`lock table ${users} in share row exclusive mode`);
+      const [existing] = await tx.select({ id: users.id }).from(users).limit(1);
+      if (existing) throw new Error("Instance déjà installée.");
+      const [created] = await tx
+        .insert(users)
+        .values({ email, name, passwordHash, role: "admin" })
+        .returning({ id: users.id });
+      return created.id;
+    });
   } catch {
     return { ok: false, error: t("createFailed") };
   }
