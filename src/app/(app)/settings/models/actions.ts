@@ -32,38 +32,18 @@ export async function addModel(
 
   const { providerType, modelId, label, hint } = parsed.data;
 
-  const existing = await db
-    .select()
-    .from(modelSettings)
-    .where(
-      and(
-        eq(modelSettings.userId, userId),
-        eq(modelSettings.providerType, providerType),
-        eq(modelSettings.modelId, modelId)
-      )
-    )
-    .limit(1);
-
-  if (existing.length > 0) {
-    await db
-      .update(modelSettings)
-      .set({
-        enabled: true,
-        label,
-        hint: hint ?? null,
-        updatedAt: new Date(),
-      })
-      .where(eq(modelSettings.id, existing[0].id));
-  } else {
-    await db.insert(modelSettings).values({
-      userId,
-      providerType,
-      modelId,
-      enabled: true,
-      label,
-      hint: hint ?? null,
+  const shown = { enabled: true, label, hint: hint ?? null };
+  await db
+    .insert(modelSettings)
+    .values({ userId, providerType, modelId, ...shown })
+    .onConflictDoUpdate({
+      target: [
+        modelSettings.userId,
+        modelSettings.providerType,
+        modelSettings.modelId,
+      ],
+      set: { ...shown, updatedAt: new Date() },
     });
-  }
 
   revalidatePath("/settings/models");
   revalidatePath("/settings/models/library");
