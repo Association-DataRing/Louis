@@ -68,9 +68,9 @@ Toutes les limites s'appliquent **par utilisateur authentifié** sauf
 | Variable | Défaut | Description |
 |---|---|---|
 | `RATE_LIMIT_CHAT_PER_MINUTE` | `30` | Requêtes chat / minute / user |
-| `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads document / heure / user |
+| `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads et réindexations de documents / heure / user |
 | `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP, sauf depuis un navigateur déjà connecté à ce compte |
-| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Échecs de connexion / 15 min / email, tous chemins confondus. Une connexion réussie ne compte pas. Un navigateur déjà connecté à ce compte a son propre compteur : des essais faits par un inconnu ne le bloquent pas |
+| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Échecs de connexion / 15 min / email, tous chemins confondus. Une connexion réussie ne compte pas. Un navigateur déjà connecté à ce compte a son propre compteur : des essais faits par un inconnu ne le bloquent pas. Tous ces navigateurs réunis : 3 fois ce plafond |
 
 ## Providers IA et connecteurs juridiques
 

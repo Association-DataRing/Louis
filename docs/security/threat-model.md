@@ -21,7 +21,8 @@ Document complémentaire de [`../../SECURITY.md`](../../SECURITY.md).
 - **Mitigation** : rate-limit Redis 10 essais / 15 min par IP, et 20 échecs /
   15 min par email sur tous les chemins de connexion. Un navigateur déjà
   connecté au compte porte un cookie signé (« device cookie » de l'OWASP) et a
-  son propre compteur : un inconnu ne peut pas en bloquer le titulaire. Messages
+  son propre compteur : un inconnu ne peut pas en bloquer le titulaire. Changer
+  de mot de passe ou retirer la 2FA annule ces cookies. Messages
   d'erreur génériques (`"Identifiants invalides"`) pour ne pas révéler
   l'existence d'un user.
 - **Audit** : chaque échec est loggué dans `audit_log` avec la raison

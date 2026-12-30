@@ -86,15 +86,19 @@ function readLimit(bucket: RateLimitBucket): number {
  * `identifier` est typiquement un userId pour les buckets authentifiés (chat,
  * upload) ou une IP pour les buckets pré-auth (login).
  *
+ * `factor` multiplie le plafond configuré, pour un compteur commun à plusieurs
+ * identifiants.
+ *
  * Si le bucket est désactivé (max = 0), retourne immédiatement { allowed:
  * true } sans toucher Redis.
  */
 export async function rateLimit(
   bucket: RateLimitBucket,
-  identifier: string
+  identifier: string,
+  factor = 1
 ): Promise<RateLimitResult> {
   const cfg = BUCKET_CONFIG[bucket];
-  const limit = readLimit(bucket);
+  const limit = readLimit(bucket) * factor;
   const now = Date.now();
   const windowMs = cfg.windowSeconds * 1000;
   const windowStart = Math.floor(now / windowMs) * windowMs;

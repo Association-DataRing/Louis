@@ -32,19 +32,41 @@ const DUMMY_PASSWORD_HASH =
 
 /** Appareil déjà connecté à ce compte, ou null (cf. lib/auth/device-cookie). */
 export async function knownDevice(email: string): Promise<string | null> {
-  return readDeviceCookie((await cookies()).get(DEVICE_COOKIE)?.value, email);
+  const device = readDeviceCookie(
+    (await cookies()).get(DEVICE_COOKIE)?.value,
+    email
+  );
+  if (!device) return null;
+  const [user] = await db
+    .select({ tokenVersion: users.tokenVersion })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  return user?.tokenVersion === device.tokenVersion ? device.id : null;
 }
 
 /**
  * Compte un essai de mot de passe AVANT de le vérifier : sur le compteur de
  * l'appareil s'il est connu, sinon sur celui de l'email, commun aux inconnus.
- * `refund` rend l'essai en cas de réussite.
+ * Tous les appareils connus d'un compte partagent en plus un plafond triple, que
+ * seul un cookie authentique entame. `refund` rend l'essai en cas de réussite.
  */
 async function countPasswordAttempt(email: string) {
+  const account = email.toLowerCase();
   const device = await knownDevice(email);
-  const identifier = device ? `device:${device}` : email.toLowerCase();
-  const rl = await rateLimit("account", identifier);
-  return { ...rl, refund: () => refundRateLimit("account", identifier, rl) };
+  const identifier = device ? `device:${device}` : account;
+  const own = await rateLimit("account", identifier);
+  if (!device || !own.allowed) {
+    return { ...own, refund: () => refundRateLimit("account", identifier, own) };
+  }
+  const all = await rateLimit("account", `devices:${account}`, 3);
+  return {
+    ...all,
+    refund: async () => {
+      await refundRateLimit("account", identifier, own);
+      await refundRateLimit("account", `devices:${account}`, all);
+    },
+  };
 }
 
 /**
@@ -265,7 +287,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         await accountRl.refund();
-        (await cookies()).set(DEVICE_COOKIE, createDeviceCookie(email), {
+        (await cookies()).set(DEVICE_COOKIE, createDeviceCookie(email, user.tokenVersion), {
           httpOnly: true,
           sameSite: "lax",
           secure: useSecureCookies,
