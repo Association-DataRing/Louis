@@ -125,5 +125,7 @@ function capOversizedMessages(
 /** Applique le budget résolu depuis l'environnement. */
 export function applyContextBudget(messages: ModelMessage[]): ModelMessage[] {
   const budget = resolveContextBudgetTokens();
-  return capOversizedMessages(trimMessages(messages, budget), budget);
+  // Plafonner d'abord : sinon un gros document joint fait supprimer tout
+  // l'historique, puis se retrouve lui-même réduit et laisse le budget inutilisé.
+  return trimMessages(capOversizedMessages(messages, budget), budget);
 }

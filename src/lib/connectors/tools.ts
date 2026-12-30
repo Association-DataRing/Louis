@@ -3,7 +3,7 @@ import { z } from "zod";
 import { pappersSearch, pappersGet } from "./pappers";
 import { legifranceSearch } from "./piste";
 import { judilibreSearch, judilibreGetDecision } from "./judilibre";
-import { bodaccSearch } from "./bodacc";
+import { BODACC_FAMILLES, bodaccSearch } from "./bodacc";
 import { bofipSearch } from "./bofip";
 import { listActiveConnectorTypes } from "./runtime";
 import { ragSearch } from "@/lib/rag/search";
@@ -237,7 +237,7 @@ export async function buildToolsForUser(
 
     tools.judilibre_decision = tool({
       description:
-        "Récupère le texte intégral et les métadonnées d'une décision de justice par son identifiant Judilibre. Utilisez cet outil après judilibre_search pour obtenir le contenu complet d'un arrêt.",
+        "Récupère le texte et les métadonnées d'une décision de justice par son identifiant Judilibre. Une décision très longue perd son milieu (`truncated: true`), jamais son dispositif. Utilisez cet outil après judilibre_search pour obtenir le contenu complet d'un arrêt.",
       inputSchema: z.object({
         decision_id: z
           .string()
@@ -250,14 +250,14 @@ export async function buildToolsForUser(
 
     tools.bofip_search = tool({
       description:
-        "Recherche dans la doctrine fiscale (BOFIP — Bulletin Officiel des Finances Publiques) via PISTE. Renvoie instructions ministérielles, rescrits, commentaires de l'administration fiscale. Utilisez dès que la question porte sur le régime fiscal, la TVA, l'impôt sur les sociétés, la fiscalité des plus-values, etc.",
+        "Recherche dans la doctrine fiscale en vigueur (BOFIP, Bulletin officiel des finances publiques). Renvoie jusqu'à 5 publications : référence BOI, titre, date, lien permanent et début du texte. Pour lire une publication en entier, rappelez l'outil avec sa seule référence BOI. Utilisez-le dès que la question porte sur un régime fiscal, la TVA, l'impôt sur les sociétés, les plus-values, etc. Si 0 résultat, réessayez avec moins de mots.",
       inputSchema: z.object({
         query: z
           .string()
           .min(2)
-          .describe("Termes de recherche : thème fiscal, numéro d'instruction, référence BOI…"),
+          .describe("Deux à quatre mots-clés (« exonération résidence principale »), ou une référence exacte (« BOI-RFPI-PVI-10-40-10 »)."),
       }),
-      execute: async ({ query }) => bofipSearch(userId, query),
+      execute: async ({ query }) => bofipSearch(query),
     });
   }
 
@@ -272,15 +272,17 @@ export async function buildToolsForUser(
       query: z
         .string()
         .min(2)
-        .describe("Nom d'entreprise, numéro d'annonce, ou termes de recherche."),
+        .describe("Nom de l'entreprise ou du commerçant, ou SIREN (plus sûr)."),
       departement: z
         .string()
         .optional()
         .describe("Filtrer par département (2 chiffres, ex: '75' pour Paris)."),
       famille: z
-        .string()
+        .enum(BODACC_FAMILLES)
         .optional()
-        .describe("Type d'avis : 'Création', 'Modification', 'Radiation', 'Procédure collective', 'Vente/Cession'."),
+        .describe(
+          "Type d'avis : collective (procédures collectives), vente (ventes et cessions), dpc (dépôts des comptes), etc."
+        ),
       date_start: z
         .string()
         .optional()

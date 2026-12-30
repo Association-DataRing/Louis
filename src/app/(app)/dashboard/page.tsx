@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   IconArrowUpRight,
   IconKey,
@@ -15,7 +15,6 @@ import { db } from "@/db";
 import {
   conversations,
   documents,
-  messages,
   projects,
   providerKeys,
 } from "@/db/schema";
@@ -24,7 +23,7 @@ import {
   formatCost,
   formatTotals,
 } from "@/lib/providers/pricing";
-import { getUserMonthlyQuotaCents } from "@/lib/usage/quota";
+import { getUserMonthlyQuotaCents, usageRows } from "@/lib/usage/quota";
 import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { listActiveConnectorTypes } from "@/lib/connectors/runtime";
 import { formatRelativeFr } from "@/lib/format/time";
@@ -81,21 +80,7 @@ export default async function DashboardPage() {
       .from(documents)
       .where(eq(documents.userId, userId))
       .then((r) => r[0]?.n ?? 0),
-    db
-      .select({
-        modelId: messages.modelId,
-        inputTokens: messages.inputTokens,
-        outputTokens: messages.outputTokens,
-      })
-      .from(messages)
-      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-      .where(
-        and(
-          eq(conversations.userId, userId),
-          eq(messages.role, "assistant"),
-          gte(messages.createdAt, monthStart)
-        )
-      ),
+    usageRows({ userId, since: monthStart }),
     getUserMonthlyQuotaCents(userId),
     listEnabledModels(userId),
     listActiveConnectorTypes(userId),

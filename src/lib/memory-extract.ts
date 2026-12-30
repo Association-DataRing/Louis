@@ -2,6 +2,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import type { LanguageModel } from "ai";
 import { db } from "@/db";
+import { modelIdOf, recordUsage } from "@/lib/usage/record";
 import { projectMemories, MEMORY_CATEGORIES } from "@/db/schema";
 
 const schema = z.object({
@@ -43,13 +44,14 @@ export async function extractAndStoreMemories(args: {
   const { model, userId, projectId, sourceMessageId, userText, assistantText } =
     args;
   try {
-    const { object } = await generateObject({
+    const { object, usage } = await generateObject({
       model,
       schema,
       system: SYSTEM,
       prompt: `Demande de l'utilisateur :\n"""\n${userText}\n"""\n\nRéponse de l'assistant :\n"""\n${assistantText}\n"""\n\nQuels faits durables retenir pour la mémoire du dossier ?`,
       maxRetries: 1,
     });
+    await recordUsage(userId, "memory", { modelId: modelIdOf(model), ...usage });
     if (object.memories.length === 0) return;
     await db.insert(projectMemories).values(
       object.memories.map((m) => ({

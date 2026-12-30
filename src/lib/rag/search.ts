@@ -14,13 +14,15 @@ export type RagHit = {
   similarity: number;
 };
 
-// Pondération de la fusion hybride : le vecteur capte la proximité sémantique,
-// le mot-clé (FTS français) garantit le rappel des tokens EXACTS qui dominent
-// les requêtes juridiques (n° d'article, n° de pourvoi, nom de partie, terme
-// défini). Sans la composante mot-clé, « la clause à l'article 8 » ne remonte
-// pas forcément le chunk contenant littéralement « article 8 ».
-const VECTOR_WEIGHT = 0.7;
-const KEYWORD_WEIGHT = 0.3;
+/**
+ * Fusion hybride par RANG (RRF) : le vecteur capte la proximité sémantique, le
+ * mot-clé (FTS français) garantit le rappel des termes EXACTS qui dominent les
+ * requêtes juridiques (n° d'article, n° de pourvoi, nom de partie). Additionner
+ * les scores ne marche pas : ts_rank vaut environ 0,06 quand une similarité
+ * vaut 0,4 et plus, donc un passage trouvé par mot-clé n'entrait jamais.
+ * 60 est la constante habituelle de la méthode.
+ */
+export const RRF_K = 60;
 
 /**
  * Construit la condition de périmètre documentaire.
@@ -43,8 +45,7 @@ function scopeClause(userId: string, documentIds?: string[]) {
 
 /**
  * Recherche HYBRIDE (vecteur + mot-clé) sur les documents de l'utilisateur.
- * Récupère 3×limit candidats par voie (HNSW pour le vecteur, GIN FTS pour le
- * mot-clé), puis fusionne les scores. Dégrade en recherche mot-clé pure quand
+ * Récupère 3×limit candidats par voie, puis fusionne les rangs. Dégrade en recherche mot-clé pure quand
  * aucun backend d'embedding n'est disponible (déploiement air-gapped sans
  * Mistral/endpoint local) — la recherche reste fonctionnelle.
  */
@@ -88,33 +89,41 @@ export async function ragSearch(
       SELECT websearch_to_tsquery('french', ${query}) AS tsq,
              ${vecLiteral}::vector AS vec
     ),
-    vec AS (
-      SELECT dc.id, 1 - (dc.embedding <=> (SELECT vec FROM q)) AS vec_sim
+    -- ponytail: distance exacte sur tout le périmètre. L'index HNSW filtre
+    -- après coup et rendait presque rien à qui possède peu de documents sur une
+    -- instance partagée. Au-delà de ~100 000 passages par personne : pgvector
+    -- 0.8 et hnsw.iterative_scan.
+    scoped AS MATERIALIZED (
+      SELECT dc.id, 1 - (dc.embedding <=> (SELECT vec FROM q)) AS sim
       FROM document_chunks dc
       JOIN documents d ON d.id = dc.document_id
       WHERE ${scope} AND dc.embedding IS NOT NULL
         AND (dc.embedding_model IS NULL OR dc.embedding_model = ${embeddingModelId()})
-      ORDER BY dc.embedding <=> (SELECT vec FROM q)
-      LIMIT ${candidates}
+    ),
+    vec AS (
+      SELECT id, row_number() OVER (ORDER BY sim DESC, id) AS rnk
+      FROM scoped ORDER BY rnk LIMIT ${candidates}
     ),
     kw AS (
-      SELECT dc.id, ts_rank(to_tsvector('french', dc.content), (SELECT tsq FROM q)) AS kw_rank
+      SELECT dc.id, row_number() OVER (
+        ORDER BY ts_rank(to_tsvector('french', dc.content), (SELECT tsq FROM q)) DESC, dc.id
+      ) AS rnk
       FROM document_chunks dc
       JOIN documents d ON d.id = dc.document_id
       WHERE ${scope} AND to_tsvector('french', dc.content) @@ (SELECT tsq FROM q)
-      ORDER BY kw_rank DESC
+      ORDER BY rnk
       LIMIT ${candidates}
     )
     SELECT dc.document_id AS "documentId", d.filename AS "filename",
            dc.chunk_index AS "chunkIndex", dc.content AS "content",
-           (${VECTOR_WEIGHT} * COALESCE(v.vec_sim, 0)
-            + ${KEYWORD_WEIGHT} * LEAST(COALESCE(k.kw_rank, 0), 1.0)) AS "similarity"
-    FROM document_chunks dc
+           COALESCE(s.sim, 0) AS "similarity"
+    FROM vec v
+    FULL JOIN kw k ON k.id = v.id
+    JOIN document_chunks dc ON dc.id = COALESCE(v.id, k.id)
     JOIN documents d ON d.id = dc.document_id
-    LEFT JOIN vec v ON v.id = dc.id
-    LEFT JOIN kw k ON k.id = dc.id
-    WHERE v.id IS NOT NULL OR k.id IS NOT NULL
-    ORDER BY "similarity" DESC
+    LEFT JOIN scoped s ON s.id = dc.id
+    ORDER BY COALESCE(1.0 / (${RRF_K}::int + v.rnk), 0)
+           + COALESCE(1.0 / (${RRF_K}::int + k.rnk), 0) DESC, dc.id
     LIMIT ${limit}
   `);
   return rows as unknown as RagHit[];

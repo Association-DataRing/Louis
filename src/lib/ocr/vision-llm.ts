@@ -9,6 +9,7 @@
 
 import { generateText } from "ai";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
+import { modelIdOf, recordUsage } from "@/lib/usage/record";
 import { rasterizePdf } from "./rasterize";
 
 const PAGE_PROMPT =
@@ -28,16 +29,16 @@ export async function ocrWithVision(
   providerKeyId: string,
   modelId: string
 ): Promise<string> {
-  const images = await rasterizePdf(buffer);
+  const { images, notice } = await rasterizePdf(buffer);
   if (images.length === 0) return "";
 
   const key = await loadProviderKey(userId, providerKeyId);
   const model = await modelFromKey(key, modelId);
 
-  const out: string[] = [];
+  const out: string[] = notice ? [notice] : [];
   for (const png of images) {
     const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
-    const { text } = await generateText({
+    const { text, usage } = await generateText({
       model,
       messages: [
         {
@@ -49,6 +50,7 @@ export async function ocrWithVision(
         },
       ],
     });
+    await recordUsage(userId, "ocr", { modelId: modelIdOf(model), ...usage });
     const trimmed = (text ?? "").trim();
     if (trimmed) out.push(trimmed);
   }

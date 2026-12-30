@@ -6,9 +6,17 @@
 
 const RASTER_SCALE = 2; // 2× → ~150–200 DPI : bon compromis qualité OCR / temps
 const MAX_PAGES = 50; // garde-fou : l'OCR par image est coûteux, on borne
+// Une page aux dimensions démesurées épuiserait la mémoire (4 octets par pixel).
+const MAX_SIDE_PX = 5_000;
 
-/** Rastérise les pages d'un PDF en buffers PNG. */
-export async function rasterizePdf(buffer: Buffer): Promise<Buffer[]> {
+/**
+ * Rastérise les pages d'un PDF en buffers PNG. `notice` est à placer en tête du
+ * texte reconnu quand des pages manquent : le modèle, l'analyse tabulaire et le
+ * lecteur savent ainsi que le document n'est pas complet.
+ */
+export async function rasterizePdf(
+  buffer: Buffer
+): Promise<{ images: Buffer[]; notice: string | null }> {
   const canvasMod = await import("@napi-rs/canvas");
   const { createCanvas } = canvasMod;
 
@@ -28,12 +36,16 @@ export async function rasterizePdf(buffer: Buffer): Promise<Buffer[]> {
     useSystemFonts: true,
   }).promise;
 
-  const pages: Buffer[] = [];
+  const images: Buffer[] = [];
+  const total = doc.numPages;
   try {
-    const count = Math.min(doc.numPages, MAX_PAGES);
+    const count = Math.min(total, MAX_PAGES);
     for (let p = 1; p <= count; p++) {
       const page = await doc.getPage(p);
-      const viewport = page.getViewport({ scale: RASTER_SCALE });
+      const { width, height } = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({
+        scale: Math.min(RASTER_SCALE, MAX_SIDE_PX / Math.max(width, height)),
+      });
       const canvas = createCanvas(
         Math.ceil(viewport.width),
         Math.ceil(viewport.height)
@@ -45,11 +57,17 @@ export async function rasterizePdf(buffer: Buffer): Promise<Buffer[]> {
         viewport,
         canvas: canvas as unknown as HTMLCanvasElement,
       }).promise;
-      pages.push(canvas.toBuffer("image/png"));
+      images.push(canvas.toBuffer("image/png"));
       page.cleanup();
     }
   } finally {
     await doc.destroy();
   }
-  return pages;
+  return {
+    images,
+    notice:
+      total > MAX_PAGES
+        ? `[⚠️ Document numérisé de ${total} pages : seules les ${MAX_PAGES} premières ont été lues. Les pages suivantes sont absentes de ce texte.]`
+        : null,
+  };
 }

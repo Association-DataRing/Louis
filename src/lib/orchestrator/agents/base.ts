@@ -2,17 +2,21 @@ import {
   streamText,
   stepCountIs,
   convertToModelMessages,
-  type StopCondition,
   type ToolSet,
 } from "ai";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
 import { instrumentTools } from "@/lib/observability/tools";
 import { withApprovalGates } from "@/lib/ai/approval";
 import { loadAgentCatalogue } from "../tool-catalogue";
-import { composeSystem, filterTools } from "./default";
+import {
+  composeSystem,
+  concludeAtLastStep,
+  filterTools,
+} from "./default";
 import { injectUntrustedContext } from "../untrusted";
 import { applyContextBudget } from "../context-budget";
 import { applyCachedSystem } from "../provider-tuning";
+import { modelIdOf } from "@/lib/usage/record";
 import { resolveAgentRag, omitDocumentaryRagTools } from "./rag-scope";
 import type {
   AgentContext,
@@ -52,10 +56,14 @@ export async function runAgentStream(
   const key = await loadProviderKey(ctx.userId, def.providerKeyId);
   const model = await modelFromKey(key, def.modelOverride);
   const modelMessages = applyContextBudget(
-    injectUntrustedContext(await convertToModelMessages(ctx.messages), ctx)
+    injectUntrustedContext(
+      // Cf. runDefaultAgent : appel d'outil resté sans résultat après un Stop.
+      await convertToModelMessages(ctx.messages, {
+        ignoreIncompleteToolCalls: true,
+      }),
+      ctx
+    )
   );
-
-  const system = composeSystem(defaults.systemPrompt, def, ctx);
 
   // Le toolAllowlist côté définition utilisateur a la priorité sur le
   // default du rôle (un utilisateur peut élargir l'allowlist d'un agent
@@ -91,26 +99,31 @@ export async function runAgentStream(
     tools = { ...tools, ...ctx.extraTools };
   }
 
-  const stopWhen: StopCondition<ToolSet> = stepCountIs(
-    ctx.maxStepsOverride ?? defaults.maxSteps ?? 3
-  );
-
+  const maxSteps = ctx.maxStepsOverride ?? defaults.maxSteps ?? 3;
+  const hasTools = Object.keys(tools).length > 0;
   const cached = applyCachedSystem({
     keyType: key.type,
-    system,
+    system: composeSystem(defaults.systemPrompt, def, ctx, hasTools),
     messages: modelMessages,
-    hasTools: Object.keys(tools).length > 0,
+    hasTools,
   });
+  const modelId = modelIdOf(model);
 
   const stream = streamText({
     model,
     system: cached.system,
     messages: cached.messages,
     tools,
-    stopWhen,
+    stopWhen: stepCountIs(maxSteps),
+    prepareStep: concludeAtLastStep({
+      maxSteps,
+      endpointAndModel: `${key.baseUrl ?? ""} ${modelId}`,
+      system: cached.system,
+    }),
+    onStepFinish: ({ usage }) => ctx.onUsage?.({ modelId, ...usage }),
     temperature: def.temperature ?? undefined,
     abortSignal: ctx.abortSignal,
   });
 
-  return { kind: "stream", stream };
+  return { kind: "stream", stream, modelId };
 }

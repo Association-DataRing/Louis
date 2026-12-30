@@ -2,6 +2,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import type { LanguageModel } from "ai";
 import type { Skill } from "@/db/schema";
+import { modelIdOf, recordUsage } from "@/lib/usage/record";
 
 const detectionSchema = z.object({
   selectedSkillSlugs: z
@@ -23,11 +24,12 @@ const DETECTOR_SYSTEM = `Tu es un classificateur silencieux. Ton seul rôle est 
  * que de bloquer toute la conversation.
  */
 export async function detectRelevantSkills(args: {
+  userId: string;
   model: LanguageModel;
   userMessage: string;
   candidateSkills: Skill[];
 }): Promise<string[]> {
-  const { model, userMessage, candidateSkills } = args;
+  const { userId, model, userMessage, candidateSkills } = args;
   if (candidateSkills.length === 0) return [];
 
   const enabled = candidateSkills.filter((s) => s.enabled);
@@ -54,6 +56,10 @@ ${userMessage}
 
 Quelles compétences activer ?`,
       maxRetries: 1,
+    });
+    await recordUsage(userId, "skills", {
+      modelId: modelIdOf(model),
+      ...result.usage,
     });
     const valid = new Set(enabled.map((s) => s.slug));
     // Plafond dur : empiler plus de 3 compétences alourdit le contexte et

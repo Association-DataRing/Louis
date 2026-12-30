@@ -55,6 +55,7 @@ export function isRetryableError(err: unknown): boolean {
     /ECONNRESET/,
     /ETIMEDOUT/,
     /fetch.?failed/i,
+    /^terminated$/, // undici : connexion coupée pendant la réponse
     /network/i,
     /\b(503|504|529)\b/,
   ];

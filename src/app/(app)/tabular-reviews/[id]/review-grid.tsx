@@ -296,9 +296,15 @@ function StatusBadge({
   }
   if (status === "ok") {
     return (
-      <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs bg-success/10 text-success">
+      <span
+        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs bg-success/10 text-success"
+        title={error ?? undefined}
+        aria-label={error ? `${t("grid.statusOk")}. ${error}` : undefined}
+      >
         <IconCheck className="size-3" />
         {t("grid.statusOk")}
+        {/* Réserve sur un document long, cf. extractRow. */}
+        {error && <IconAlertTriangle className="size-3 text-warning" />}
       </span>
     );
   }

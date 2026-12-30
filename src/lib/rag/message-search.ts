@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { conversations, messageChunks, messages } from "@/db/schema";
 import { chunkText } from "./chunk";
+import { RRF_K } from "./search";
 import {
   embeddingModelId,
   embedQuery,
@@ -18,10 +19,6 @@ export type MessageHit = {
   createdAt: Date;
   similarity: number;
 };
-
-// Mêmes poids que la recherche documentaire (cf. rag/search.ts).
-const VECTOR_WEIGHT = 0.7;
-const KEYWORD_WEIGHT = 0.3;
 
 /**
  * Recherche HYBRIDE (vecteur + mot-clé) dans l'historique des conversations
@@ -74,36 +71,41 @@ export async function searchProjectMessages(
     WITH q AS (
       SELECT websearch_to_tsquery('french', ${query}) AS tsq, ${vecLiteral}::vector AS vec
     ),
-    vec AS (
-      SELECT mc.id, 1 - (mc.embedding <=> (SELECT vec FROM q)) AS vec_sim
+    -- Même méthode que rag/search.ts : distance exacte, fusion par rang.
+    scoped AS MATERIALIZED (
+      SELECT mc.id, 1 - (mc.embedding <=> (SELECT vec FROM q)) AS sim
       FROM message_chunks mc
       JOIN messages m ON m.id = mc.message_id
       JOIN conversations c ON c.id = m.conversation_id
       WHERE ${scope} AND mc.embedding IS NOT NULL
         AND (mc.embedding_model IS NULL OR mc.embedding_model = ${embeddingModelId()})
-      ORDER BY mc.embedding <=> (SELECT vec FROM q)
-      LIMIT ${candidates}
+    ),
+    vec AS (
+      SELECT id, row_number() OVER (ORDER BY sim DESC, id) AS rnk
+      FROM scoped ORDER BY rnk LIMIT ${candidates}
     ),
     kw AS (
-      SELECT mc.id, ts_rank(to_tsvector('french', mc.content), (SELECT tsq FROM q)) AS kw_rank
+      SELECT mc.id, row_number() OVER (
+        ORDER BY ts_rank(to_tsvector('french', mc.content), (SELECT tsq FROM q)) DESC, mc.id
+      ) AS rnk
       FROM message_chunks mc
       JOIN messages m ON m.id = mc.message_id
       JOIN conversations c ON c.id = m.conversation_id
       WHERE ${scope} AND to_tsvector('french', mc.content) @@ (SELECT tsq FROM q)
-      ORDER BY kw_rank DESC
+      ORDER BY rnk
       LIMIT ${candidates}
     )
     SELECT c.id AS "conversationId", c.title AS "conversationTitle",
            m.role AS "role", mc.content AS "content", m.created_at AS "createdAt",
-           (${VECTOR_WEIGHT} * COALESCE(v.vec_sim, 0)
-            + ${KEYWORD_WEIGHT} * LEAST(COALESCE(k.kw_rank, 0), 1.0)) AS "similarity"
-    FROM message_chunks mc
+           COALESCE(s.sim, 0) AS "similarity"
+    FROM vec v
+    FULL JOIN kw k ON k.id = v.id
+    JOIN message_chunks mc ON mc.id = COALESCE(v.id, k.id)
     JOIN messages m ON m.id = mc.message_id
     JOIN conversations c ON c.id = m.conversation_id
-    LEFT JOIN vec v ON v.id = mc.id
-    LEFT JOIN kw k ON k.id = mc.id
-    WHERE v.id IS NOT NULL OR k.id IS NOT NULL
-    ORDER BY "similarity" DESC
+    LEFT JOIN scoped s ON s.id = mc.id
+    ORDER BY COALESCE(1.0 / (${RRF_K}::int + v.rnk), 0)
+           + COALESCE(1.0 / (${RRF_K}::int + k.rnk), 0) DESC, mc.id
     LIMIT ${limit}
   `);
   return rows as unknown as MessageHit[];

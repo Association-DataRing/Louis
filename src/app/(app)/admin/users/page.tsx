@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { getTranslations } from "next-intl/server";
 import { auth } from "@/auth";
 import { db } from "@/db";
@@ -14,6 +14,7 @@ import { requireAdmin } from "@/lib/auth/permissions";
 import { aggregateCosts } from "@/lib/providers/pricing";
 import { AddUserDialog } from "./add-user-dialog";
 import { UsersTable } from "./users-table";
+import { usageRows } from "@/lib/usage/quota";
 
 /**
  * Statistiques métier par utilisateur — calculées en parallèle pour ne
@@ -37,21 +38,7 @@ async function loadUserStats(userId: string, monthStart: Date) {
       .from(projects)
       .where(eq(projects.userId, userId))
       .then((r) => r[0]?.n ?? 0),
-    db
-      .select({
-        modelId: messages.modelId,
-        inputTokens: messages.inputTokens,
-        outputTokens: messages.outputTokens,
-      })
-      .from(messages)
-      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-      .where(
-        and(
-          eq(conversations.userId, userId),
-          eq(messages.role, "assistant"),
-          gte(messages.createdAt, monthStart)
-        )
-      ),
+    usageRows({ userId, since: monthStart }),
   ]);
 
   const monthCost = aggregateCosts(monthRows);

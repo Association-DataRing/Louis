@@ -7,6 +7,34 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-30 : réponses justes
+
+- **BODACC** : la recherche ignorait le nom demandé et rendait les dernières
+  annonces de France. Elle porte maintenant sur le nom ou le SIREN, et le filtre
+  par type d'avis fonctionne.
+- **BOFIP** : l'outil cherchait dans les circulaires. Il interroge maintenant la
+  doctrine en vigueur publiée par le ministère, et lit une publication entière
+  par sa référence BOI.
+- **Régénérer** : garde les documents joints, et l'ancienne réponse reste en
+  place tant que la nouvelle n'est pas complète.
+- **Analyse tabulaire** : un long document est lu en entier, par parties. Avant,
+  tout ce qui dépassait 80 000 caractères ressortait « non spécifié ».
+- **Pannes du fournisseur** : une réponse coupée n'est plus enregistrée comme
+  complète, les nouvelles tentatives se déclenchent, le vrai message s'affiche.
+- **Agents** : un agent à court d'appels d'outils conclut au lieu de rendre une
+  réponse vide.
+- **Stop pendant un outil** : ne bloque plus la conversation.
+- **Recherche documentaire** : un mot exact (n° de pourvoi, article) remonte,
+  même face à des passages plus proches par le sens.
+- **Coûts et plafonds** : comptent tous les appels, chacun au tarif de son
+  modèle, y compris les tours arrêtés, l'analyse tabulaire et l'OCR par vision,
+  et les imputent à la personne qui les déclenche. **Les montants affichés vont
+  donc augmenter**, et un plafond mensuel peut être atteint plus tôt.
+- **Judilibre et OCR** : une décision garde son dispositif ; un document numérisé
+  de plus de 50 pages signale les pages non lues.
+- **Sécurité** : un document joint ne peut plus imiter la fin de son bloc, et la
+  consigne de ne pas obéir au contenu des outils s'applique toujours.
+
 ### 2026-12-30 : protection des données et des accès
 
 - **Rotation d'`ENCRYPTION_KEY`** : l'ancienne procédure rendait tous les

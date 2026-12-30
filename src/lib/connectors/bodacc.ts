@@ -1,4 +1,4 @@
-import { odsSearch } from "./opendatasoft";
+import { odsSearch, odsText } from "./opendatasoft";
 import { runTool, toolOk, type ToolResult } from "@/lib/tools/result";
 
 const BODACC_BASE = "https://bodacc-datadila.opendatasoft.com";
@@ -15,29 +15,68 @@ export type BodaccHit = {
   url: string;
 };
 
-type BodaccRecord = Record<string, string | undefined>;
+type BodaccRecord = Omit<Record<string, string | undefined>, "registre"> & {
+  registre?: string[];
+};
 
-function escapeOdsql(value: string): string {
-  return value.replace(/'/g, "''").replace(/\\/g, "\\\\");
-}
+/** Codes réels du champ `familleavis` (les libellés sont au pluriel). */
+export const BODACC_FAMILLES = [
+  "creation",
+  "immatriculation",
+  "modification",
+  "radiation",
+  "vente",
+  "collective",
+  "conciliation",
+  "retablissement_professionnel",
+  "dpc",
+] as const;
 
 export async function bodaccSearch(
   query: string,
-  opts?: { departement?: string; famille?: string; date_start?: string; date_end?: string }
-): Promise<ToolResult<{ query: string; hits: BodaccHit[]; total: number }>> {
+  opts?: {
+    departement?: string;
+    famille?: (typeof BODACC_FAMILLES)[number];
+    date_start?: string;
+    date_end?: string;
+  }
+): Promise<
+  ToolResult<{ query: string; hits: BodaccHit[]; total: number; note?: string }>
+> {
   return runTool(async () => {
-    const whereParts: string[] = [];
-    if (opts?.date_start) whereParts.push(`dateparution >= '${escapeOdsql(opts.date_start)}'`);
-    if (opts?.date_end) whereParts.push(`dateparution <= '${escapeOdsql(opts.date_end)}'`);
-    if (opts?.departement) whereParts.push(`numerodepartement = '${escapeOdsql(opts.departement)}'`);
-    if (opts?.famille) whereParts.push(`familleavis_lib like '${escapeOdsql(opts.famille)}'`);
+    const filters: string[] = [];
+    if (opts?.date_start) filters.push(`dateparution >= ${odsText(opts.date_start)}`);
+    if (opts?.date_end) filters.push(`dateparution <= ${odsText(opts.date_end)}`);
+    if (opts?.departement) filters.push(`numerodepartement = ${odsText(opts.departement)}`);
+    if (opts?.famille) filters.push(`familleavis = ${odsText(opts.famille)}`);
 
-    const r = await odsSearch(BODACC_BASE, DATASET_ID, {
-      q: query,
-      where: whereParts.length > 0 ? whereParts.join(" AND ") : undefined,
-      orderBy: "dateparution desc",
-      limit: 5,
-    }, "BODACC");
+    const search = (match: string) =>
+      odsSearch(
+        BODACC_BASE,
+        DATASET_ID,
+        {
+          where: [match, ...filters].join(" AND "),
+          orderBy: "dateparution desc",
+          limit: 5,
+        },
+        "BODACC"
+      );
+
+    // SIREN, ou SIRET dont les 9 premiers chiffres sont le SIREN.
+    const siren = query.replace(/[\s.]/g, "").match(/^(\d{9})(\d{5})?$/)?.[1];
+    let r = await search(
+      siren
+        ? `search(registre, ${odsText(siren)})`
+        : `search(commercant, ${odsText(query)})`
+    );
+    let note: string | undefined;
+    if (!siren && r.ok && r.data.total_count === 0) {
+      r = await search(`search(${odsText(query)})`);
+      if (r.ok && r.data.total_count > 0) {
+        note =
+          "Aucune annonce au nom de ce commerçant. Ces annonces contiennent les termes ailleurs dans leur texte et peuvent concerner une autre entreprise : vérifiez le nom et le SIREN.";
+      }
+    }
 
     if (!r.ok) return r;
 
@@ -49,12 +88,17 @@ export async function bodaccSearch(
         commercant: rec.commercant || "N/A",
         date: rec.dateparution || "",
         tribunal: rec.tribunal || "",
-        registre: rec.registre || "",
+        registre: rec.registre?.join(", ") ?? "",
         ville: `${rec.cp || ""} ${rec.ville || ""}`.trim(),
         url: rec.url_complete || "https://www.bodacc.fr/pages/annonces-commerciales/",
       };
     });
 
-    return toolOk({ query, hits, total: r.data.total_count ?? 0 });
+    return toolOk({
+      query,
+      hits,
+      total: r.data.total_count ?? 0,
+      ...(note ? { note } : {}),
+    });
   });
 }

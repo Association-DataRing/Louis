@@ -19,6 +19,10 @@ import {
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
 import { resolveDefaultModel } from "@/lib/providers/live-catalog";
 import { log } from "@/lib/log";
+import { resolveContextBudgetTokens } from "@/lib/orchestrator/context-budget";
+import { readInSegments, splitSegments } from "@/lib/tabular/segments";
+import { getQuotaExceeded, QUOTA_MESSAGE } from "@/lib/usage/quota";
+import { modelIdOf, recordUsage } from "@/lib/usage/record";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import { nanoid } from "nanoid";
 
@@ -245,7 +249,14 @@ export async function rerunReviewColumn(
   const rows = await db
     .update(tabularReviewRows)
     .set({ status: "running", error: null, updatedAt: new Date() })
-    .where(eq(tabularReviewRows.reviewId, reviewId))
+    // Seulement les lignes complètes : une ligne en attente ou en erreur
+    // passerait « ok » avec cette seule colonne remplie.
+    .where(
+      and(
+        eq(tabularReviewRows.reviewId, reviewId),
+        eq(tabularReviewRows.status, "ok")
+      )
+    )
     .returning({
       id: tabularReviewRows.id,
       documentId: tabularReviewRows.documentId,
@@ -432,10 +443,23 @@ async function processReviewRows({
   columns: ReviewColumn[];
   rows: Array<{ id: string; documentId: string }>;
 }): Promise<void> {
-  const key = await loadProviderKey(userId, providerKeyId);
-  const model = await modelFromKey(key, modelId);
-
-  const valuesSchema = buildValuesSchema(columns);
+  let model: LanguageModel;
+  try {
+    const key = await loadProviderKey(userId, providerKeyId);
+    model = await modelFromKey(key, modelId);
+  } catch (err) {
+    // Sans cela, les lignes resteraient « en cours » plusieurs minutes.
+    await db
+      .update(tabularReviewRows)
+      .set({
+        status: "error",
+        error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+        updatedAt: new Date(),
+      })
+      .where(inArray(tabularReviewRows.id, rows.map((r) => r.id)));
+    revalidatePath(`/tabular-reviews/${reviewId}`);
+    return;
+  }
 
   // Concurrency limiter — une "fenêtre coulissante" de N promesses en vol.
   let cursor = 0;
@@ -445,7 +469,22 @@ async function processReviewRows({
       while (true) {
         const index = cursor++;
         if (index >= rows.length) return;
-        await extractRow({ userId, model, valuesSchema, row: rows[index] });
+        await extractRow({ userId, model, columns, row: rows[index] });
+        // Les lignes en file sont « running » depuis le lancement : sans ce
+        // signe de vie, elles paraîtraient abandonnées au bout de 5 minutes et
+        // pourraient être relancées en double.
+        const waiting = rows.slice(cursor).map((r) => r.id);
+        if (waiting.length > 0) {
+          await db
+            .update(tabularReviewRows)
+            .set({ updatedAt: new Date() })
+            .where(
+              and(
+                inArray(tabularReviewRows.id, waiting),
+                eq(tabularReviewRows.status, "running")
+              )
+            );
+        }
         // Touche très ponctuelle de revalidation — pas à chaque ligne, pour
         // limiter le bruit serveur si la concurrency est élevée.
         if (index % EXTRACTION_CONCURRENCY === 0) {
@@ -462,12 +501,12 @@ async function processReviewRows({
 async function extractRow({
   userId,
   model,
-  valuesSchema,
+  columns,
   row,
 }: {
   userId: string;
   model: LanguageModel;
-  valuesSchema: z.ZodObject<Record<string, z.ZodString>>;
+  columns: ReviewColumn[];
   row: { id: string; documentId: string };
 }): Promise<void> {
   const [doc] = await db
@@ -477,6 +516,7 @@ async function extractRow({
       encDek: documents.encDek,
       encExtractedText: documents.encExtractedText,
       extractedTextNonce: documents.extractedTextNonce,
+      extractionStatus: documents.extractionStatus,
     })
     .from(documents)
     .where(and(eq(documents.id, row.documentId), eq(documents.userId, userId)))
@@ -495,16 +535,44 @@ async function extractRow({
     return;
   }
 
-  const promptDoc = plainText.slice(0, 80_000); // garde-fou contexte
-
   try {
-    const result = await generateText({
-      model,
-      output: Output.object({ schema: valuesSchema }),
-      system:
-        "Tu es un analyste juridique. Pour chaque colonne, extrais la valeur depuis le document fourni. Si l'information est absente, réponds par la chaîne \"non spécifié\". Sois bref : 1 à 2 phrases max par valeur.",
-      prompt: `Document : "${doc.filename}"\n\n${promptDoc}\n\nExtrais les valeurs demandées par les descriptions des champs.`,
-    });
+    if (await getQuotaExceeded(userId)) throw new Error(QUOTA_MESSAGE);
+
+    const segments = splitSegments(
+      plainText,
+      Math.min(80_000, Math.floor(resolveContextBudgetTokens() * 4 * 0.6))
+    );
+    const values = await readInSegments(
+      segments,
+      columns,
+      async (segment, missing, part) => {
+        const result = await generateText({
+          model,
+          output: Output.object({ schema: buildValuesSchema(missing) }),
+          system:
+            "Tu es un analyste juridique. Pour chaque colonne, extrais la valeur depuis le document fourni. Si l'information est absente, réponds par la chaîne \"non spécifié\". Sois bref : 1 à 2 phrases max par valeur.",
+          prompt: `Document : "${doc.filename}"${
+            segments.length > 1
+              ? ` (partie ${part} sur ${segments.length} ; si cette partie ne permet pas de répondre, réponds "non spécifié", même pour une question par Oui ou Non)`
+              : ""
+          }\n\n${segment}\n\nExtrais les valeurs demandées par les descriptions des champs.`,
+        });
+        await recordUsage(userId, "tabular", {
+          modelId: modelIdOf(model),
+          ...result.totalUsage,
+        });
+        return result.output as Record<string, string>;
+      }
+    );
+    // Affichée sur une ligne « ok » : ce que le lecteur doit vérifier.
+    const caveat = [
+      doc.extractionStatus === "truncated" &&
+        "Document trop long : la fin n'a pas été importée, donc pas analysée.",
+      segments.length > 1 &&
+        `Document lu en ${segments.length} parties : pour chaque colonne, seule la première partie qui répond est retenue.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     // Merge (pas overwrite) : préserve les valeurs des AUTRES colonnes — clé
     // pour la ré-extraction d'une seule colonne (H15-b). Pour un run complet,
@@ -519,10 +587,10 @@ async function extractRow({
       .set({
         values: {
           ...(existing?.values ?? {}),
-          ...(result.output as Record<string, string>),
+          ...values,
         },
         status: "ok",
-        error: null,
+        error: caveat || null,
         updatedAt: new Date(),
       })
       .where(eq(tabularReviewRows.id, row.id));

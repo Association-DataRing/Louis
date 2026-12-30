@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getTranslations } from "next-intl/server";
 import { auth } from "@/auth";
 import { db } from "@/db";
@@ -10,7 +10,7 @@ import {
   formatCost,
   formatTotals,
 } from "@/lib/providers/pricing";
-import { getUserMonthlyQuotaCents } from "@/lib/usage/quota";
+import { getUserMonthlyQuotaCents, usageRows } from "@/lib/usage/quota";
 import { aggregateToolStats } from "@/lib/observability/query";
 
 export default async function UsagePage() {
@@ -26,21 +26,7 @@ export default async function UsagePage() {
     year: "numeric",
   });
 
-  const rowsThisMonth = await db
-    .select({
-      modelId: messages.modelId,
-      inputTokens: messages.inputTokens,
-      outputTokens: messages.outputTokens,
-    })
-    .from(messages)
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(
-      and(
-        eq(conversations.userId, userId),
-        eq(messages.role, "assistant"),
-        gte(messages.createdAt, monthStart)
-      )
-    );
+  const rowsThisMonth = await usageRows({ userId, since: monthStart });
 
   const totalsMonth = aggregateCosts(rowsThisMonth);
   // Même formule que l'enforcement (route.ts via getMonthlySpendCents) pour
@@ -55,7 +41,7 @@ export default async function UsagePage() {
     (n, r) => n + (r.outputTokens ?? 0),
     0
   );
-  const messageCount = rowsThisMonth.length;
+  const callCount = rowsThisMonth.length;
 
   const perModel = new Map<
     string,
@@ -84,17 +70,7 @@ export default async function UsagePage() {
       return b.messages - a.messages;
     });
 
-  const rowsAllTime = await db
-    .select({
-      modelId: messages.modelId,
-      inputTokens: messages.inputTokens,
-      outputTokens: messages.outputTokens,
-    })
-    .from(messages)
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(
-      and(eq(conversations.userId, userId), eq(messages.role, "assistant"))
-    );
+  const rowsAllTime = await usageRows({ userId });
   const totalsAllTime = aggregateCosts(rowsAllTime);
   const allTimeMessages = await db
     .select({ n: sql<number>`count(*)::int` })
@@ -141,7 +117,7 @@ export default async function UsagePage() {
             label={t("outputTokens")}
             value={totalOutputTokens.toLocaleString("fr-FR")}
           />
-          <Metric label={t("aiMessages")} value={messageCount.toString()} />
+          <Metric label={t("aiMessages")} value={callCount.toString()} />
         </dl>
       </section>
 

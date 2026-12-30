@@ -16,7 +16,7 @@ import { rasterizePdf } from "./rasterize";
 
 /** OCR local de toutes les pages, texte concaténé page à page. */
 export async function ocrWithTesseract(buffer: Buffer): Promise<string> {
-  const images = await rasterizePdf(buffer);
+  const { images, notice } = await rasterizePdf(buffer);
   if (images.length === 0) return "";
 
   const { createWorker } = await import("tesseract.js");
@@ -28,7 +28,7 @@ export async function ocrWithTesseract(buffer: Buffer): Promise<string> {
   );
 
   try {
-    const out: string[] = [];
+    const out: string[] = notice ? [notice] : [];
     for (const png of images) {
       const { data } = await worker.recognize(png);
       const text = (data.text ?? "").trim();
