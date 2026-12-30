@@ -10,6 +10,11 @@ vi.mock("./redis", () => {
       counts.set(key, next);
       return next;
     },
+    async decr(key: string): Promise<number> {
+      const next = (counts.get(key) ?? 0) - 1;
+      counts.set(key, next);
+      return next;
+    },
     async expire(): Promise<number> {
       return 1;
     },
@@ -20,7 +25,12 @@ vi.mock("./redis", () => {
   };
 });
 
-import { rateLimit, rateLimitHeaders, tooManyRequests } from "./rate-limit";
+import {
+  rateLimit,
+  rateLimitHeaders,
+  refundRateLimit,
+  tooManyRequests,
+} from "./rate-limit";
 
 describe("rate-limit: limit=0 désactive le bucket", () => {
   beforeAll(() => {
@@ -101,5 +111,20 @@ describe("rate-limit: plafond par compte", () => {
     }
     expect((await rateLimit("account", "a@cabinet.fr")).allowed).toBe(false);
     expect((await rateLimit("account", "b@cabinet.fr")).allowed).toBe(true);
+  });
+
+  it("ne garde que les échecs quand les réussites sont rendues", async () => {
+    for (let i = 0; i < 50; i++) {
+      const rl = await rateLimit("account", "c@cabinet.fr");
+      expect(rl.allowed).toBe(true);
+      await refundRateLimit("account", "c@cabinet.fr", rl);
+    }
+  });
+
+  it("bloque les essais simultanés au-delà du plafond", async () => {
+    const all = await Promise.all(
+      Array.from({ length: 50 }, () => rateLimit("account", "d@cabinet.fr"))
+    );
+    expect(all.filter((r) => r.allowed)).toHaveLength(20);
   });
 });

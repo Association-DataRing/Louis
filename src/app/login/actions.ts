@@ -2,7 +2,7 @@
 
 import { AuthError } from "next-auth";
 import { headers } from "next/headers";
-import { signIn, verifyPasswordStep } from "@/auth";
+import { knownDevice, signIn, verifyPasswordStep } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
 
 export type LoginStep = "credentials" | "totp";
@@ -63,10 +63,13 @@ export async function loginAction(
   // tentative compte, même valides) — un attaquant qui spamme avec un
   // bon mot de passe pour 1 user verrouille AUSSI les vraies tentatives,
   // mais c'est OK : le verrouillage temporaire est exactement ce qu'on veut.
-  const ip = await getClientIp();
-  const rl = await rateLimit("login", ip);
-  if (!rl.allowed) {
-    return { step, error: tooManyAttempts(rl.resetAt) };
+  // Un appareil déjà connecté à ce compte n'a que son propre compteur (dans
+  // @/auth) : l'IP est falsifiable, un tiers pourrait sinon bloquer le cabinet.
+  if (!(await knownDevice(email))) {
+    const rl = await rateLimit("login", await getClientIp());
+    if (!rl.allowed) {
+      return { step, error: tooManyAttempts(rl.resetAt) };
+    }
   }
 
   // --- Étape 1 : vérifier les identifiants, déterminer si la 2FA est requise.

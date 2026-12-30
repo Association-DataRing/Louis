@@ -1,7 +1,8 @@
 /**
  * Change ENCRYPTION_KEY sans perte : ré-enveloppe la clé de chaque document et
- * re-chiffre les clés de providers, de connecteurs et les en-têtes MCP. Les
- * fichiers du stockage ne bougent pas. Tout ou rien (une transaction).
+ * re-chiffre les clés de providers, de connecteurs, les en-têtes MCP et les
+ * secrets 2FA. Les fichiers du stockage ne bougent pas. Tout ou rien (une
+ * transaction).
  *
  * Arrêter l'app avant. Mode d'emploi : docs/security/secret-rotation.md
  *
@@ -9,13 +10,14 @@
  *     npx tsx scripts/rotate-encryption-key.ts [--ignorer-illisibles]
  */
 import "dotenv/config";
-import { eq, isNotNull } from "drizzle-orm";
+import { eq, isNotNull, like, or } from "drizzle-orm";
 import { db } from "../src/db";
 import {
   connectorKeys,
   documents,
   mcpServers,
   providerKeys,
+  users,
 } from "../src/db/schema";
 import { decrypt, encrypt, tryDecrypt, type EncryptedBlob } from "../src/lib/crypto";
 
@@ -31,7 +33,7 @@ type Secret = {
 };
 
 async function loadSecrets(tx: Tx): Promise<Secret[]> {
-  const [docs, providers, connectors, mcp] = [
+  const [docs, providers, connectors, mcp, accounts] = [
     await tx
       .select({ id: documents.id, encDek: documents.encDek })
       .from(documents)
@@ -43,6 +45,17 @@ async function loadSecrets(tx: Tx): Promise<Secret[]> {
       .select()
       .from(mcpServers)
       .where(isNotNull(mcpServers.headersCiphertext))
+      .for("update"),
+    // Un secret 2FA d'avant le chiffrement est en clair, donc sans accolade.
+    await tx
+      .select({
+        id: users.id,
+        email: users.email,
+        totpSecret: users.totpSecret,
+        totpSecretPending: users.totpSecretPending,
+      })
+      .from(users)
+      .where(or(like(users.totpSecret, "{%"), like(users.totpSecretPending, "{%")))
       .for("update"),
   ];
   return [
@@ -94,6 +107,19 @@ async function loadSecrets(tx: Tx): Promise<Secret[]> {
           .set({ headersCiphertext: b.ciphertext, headersIv: b.iv, headersTag: b.tag })
           .where(eq(mcpServers.id, s.id)),
     })),
+    ...accounts.flatMap((u) =>
+      (["totpSecret", "totpSecretPending"] as const)
+        .filter((column) => u[column]?.startsWith("{"))
+        .map((column) => ({
+          label: `2FA de ${u.email}`,
+          blob: JSON.parse(u[column]!) as EncryptedBlob,
+          save: (t: Tx, b: EncryptedBlob) =>
+            t
+              .update(users)
+              .set({ [column]: JSON.stringify(b) })
+              .where(eq(users.id, u.id)),
+        }))
+    ),
   ];
 }
 

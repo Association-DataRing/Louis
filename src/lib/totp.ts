@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { encrypt, tryDecrypt, type EncryptedBlob } from "./crypto";
 
 /**
  * TOTP (RFC 6238) maison — aucune dépendance externe. 2FA pour les comptes
@@ -59,6 +60,22 @@ function hotp(secret: Buffer, counter: number): string {
 /** Génère un secret base32 (160 bits, standard). */
 export function generateTotpSecret(): string {
   return base32Encode(randomBytes(20));
+}
+
+/** Forme chiffrée du secret, telle qu'enregistrée en base. */
+export function sealTotpSecret(secret: string): string {
+  return JSON.stringify(encrypt(secret));
+}
+
+/**
+ * Relit un secret enregistré. Ceux d'avant le chiffrement sont en clair (base32,
+ * donc jamais d'accolade). Null si absent ou illisible, par exemple après la
+ * perte d'ENCRYPTION_KEY : les codes de secours marchent encore.
+ */
+export function openTotpSecret(stored: string | null): string | null {
+  if (!stored?.startsWith("{")) return stored;
+  const res = tryDecrypt(JSON.parse(stored) as EncryptedBlob);
+  return res.ok ? res.value : null;
 }
 
 /** Code TOTP courant pour un secret (paramétrable pour les tests). */

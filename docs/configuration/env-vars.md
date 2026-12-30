@@ -63,14 +63,14 @@ Référence exhaustive. La source de vérité est [`../../.env.example`](../../.
 ## Rate-limiting
 
 Toutes les limites s'appliquent **par utilisateur authentifié** sauf
-`login` qui s'applique **par IP**. Mettre à `0` désactive le bucket.
+`login` qui s'applique **par IP** et `account` **par email**. Mettre à `0` désactive le bucket.
 
 | Variable | Défaut | Description |
 |---|---|---|
 | `RATE_LIMIT_CHAT_PER_MINUTE` | `30` | Requêtes chat / minute / user |
 | `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads document / heure / user |
-| `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP |
-| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Essais de mot de passe par email, tous chemins confondus. Une connexion réussie en compte 2 |
+| `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP, sauf depuis un navigateur déjà connecté à ce compte |
+| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Échecs de connexion / 15 min / email, tous chemins confondus. Une connexion réussie ne compte pas. Un navigateur déjà connecté à ce compte a son propre compteur : des essais faits par un inconnu ne le bloquent pas |
 
 ## Providers IA et connecteurs juridiques
 

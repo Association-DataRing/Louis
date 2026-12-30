@@ -52,7 +52,8 @@ const BUCKET_CONFIG: Record<
   },
   // Plafond PAR EMAIL, appliqué dans l'authentification elle-même : l'IP vient
   // d'un en-tête falsifiable, et /api/auth/callback/credentials ne passe pas
-  // par le formulaire. Une connexion normale compte deux fois (deux étapes).
+  // par le formulaire. Seuls les échecs comptent (cf. refundRateLimit), et un
+  // appareil déjà connecté a son propre compteur (cf. lib/auth/device-cookie).
   account: {
     envVar: "RATE_LIMIT_ACCOUNT_PER_15MIN",
     defaultMax: 20,
@@ -130,6 +131,30 @@ export async function rateLimit(
       error: err instanceof Error ? err.message : err,
     });
     return { allowed: true, remaining: limit, resetAt, limit };
+  }
+}
+
+/**
+ * Rend l'essai compté par `rateLimit` une fois l'opération réussie, pour ne
+ * garder que les échecs. Compter d'abord et rendre ensuite tient face aux essais
+ * simultanés ; compter après coup les laisserait tous passer.
+ */
+export async function refundRateLimit(
+  bucket: RateLimitBucket,
+  identifier: string,
+  { limit, resetAt }: RateLimitResult
+): Promise<void> {
+  if (limit === 0) return;
+  const { windowSeconds } = BUCKET_CONFIG[bucket];
+  const key = `rl:${bucket}:${identifier}:${resetAt - windowSeconds * 1000}`;
+  try {
+    const redis = await getRedisReady();
+    if (!redis) return;
+    await redis.decr(key);
+    // DECR recrée une clé expirée entre-temps : sans ceci, elle resterait.
+    await redis.expire(key, windowSeconds + 5);
+  } catch {
+    // Redis indisponible : l'essai reste compté, sans autre conséquence.
   }
 }
 

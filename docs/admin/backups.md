@@ -69,8 +69,8 @@ Manager, OVH KMS, 1Password Business, Bitwarden Business). **JAMAIS** dans
 le repo, JAMAIS dans le backup non chiffré.
 
 En cas de perte d'`ENCRYPTION_KEY`, **les documents chiffrés sont perdus
-définitivement**, comme les clés de providers et de connecteurs. Seules les
-conversations restent lisibles. Pour la changer sans perte :
+définitivement**, comme les clés de providers et de connecteurs, et les codes
+2FA sont refusés. Seules les conversations restent lisibles. Pour la changer sans perte :
 [`../security/secret-rotation.md`](../security/secret-rotation.md).
 
 ## Test de restauration

@@ -1,6 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   generateTotpSecret,
+  openTotpSecret,
+  sealTotpSecret,
   totpCode,
   verifyTotp,
   otpauthUri,
@@ -62,5 +64,30 @@ describe("totp", () => {
     expect(codes).toHaveLength(8);
     expect(new Set(codes).size).toBe(8);
     codes.forEach((c) => expect(c).toMatch(/^[0-9A-F]{10}$/));
+  });
+});
+
+describe("secret TOTP en base", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("est chiffré, et relu à l'identique", () => {
+    vi.stubEnv("ENCRYPTION_KEY", "cle-de-test-assez-longue-pour-scrypt");
+    const s = generateTotpSecret();
+    const stored = sealTotpSecret(s);
+    expect(stored).not.toContain(s);
+    expect(openTotpSecret(stored)).toBe(s);
+  });
+
+  it("relit un secret en clair d'une version antérieure", () => {
+    const s = generateTotpSecret();
+    expect(openTotpSecret(s)).toBe(s);
+    expect(openTotpSecret(null)).toBeNull();
+  });
+
+  it("renvoie null si ENCRYPTION_KEY a changé", () => {
+    vi.stubEnv("ENCRYPTION_KEY", "cle-de-test-assez-longue-pour-scrypt");
+    const stored = sealTotpSecret(generateTotpSecret());
+    vi.stubEnv("ENCRYPTION_KEY", "une-autre-cle-assez-longue-pour-scrypt");
+    expect(openTotpSecret(stored)).toBeNull();
   });
 });
