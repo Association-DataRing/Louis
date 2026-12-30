@@ -98,6 +98,14 @@ describe("installeur", () => {
       expect(statSync(path.join(dir, f)).mode & 0o111).toBeTruthy();
   });
 
+  it("garde le registre demandé pour les mises à jour suivantes", async () => {
+    const r = await install([], { LOUIS_IMAGE: "registre.cabinet.fr/louis" });
+    expect(r.code).toBe(0);
+    expect(read(".env")).toContain("\nLOUIS_IMAGE=registre.cabinet.fr/louis\n");
+    expect((await install()).code).toBe(0);
+    expect(calls().match(/^pull registre\.cabinet\.fr\/louis:latest$/gm)).toHaveLength(2);
+  });
+
   it("refuse d'écraser une instance installée dans un autre dossier", async () => {
     const origin = path.join(root, "ailleurs");
     mkdirSync(origin);

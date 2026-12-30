@@ -411,7 +411,7 @@ function DocumentDownloadCard({
   const t = useTranslations("chat");
   const Icon = FORMAT_ICONS[format] ?? IconFile;
   return (
-    <div className="rounded-md border border-primary/30 bg-primary/5 px-4 py-3 max-w-[85%] flex items-center gap-3 transition-shadow hover:shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300">
+    <div className="rounded-md border border-primary/30 bg-primary/5 px-4 py-3 max-w-[85%] flex flex-wrap items-center gap-3 transition-shadow hover:shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300">
       <button
         type="button"
         onClick={onPreview}
@@ -424,7 +424,7 @@ function DocumentDownloadCard({
       <button
         type="button"
         onClick={onPreview}
-        className="min-w-0 flex-1 text-left"
+        className="min-w-0 flex-1 basis-40 text-left"
       >
         <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
           {title}

@@ -620,6 +620,8 @@ function writeEnvFile(envPath, cfg) {
   ];
   if (cfg.version && cfg.version !== "latest")
     lines.push("LOUIS_VERSION=" + cfg.version);
+  // Sinon la mise à jour suivante reviendrait au registre public.
+  if (process.env.LOUIS_IMAGE) lines.push("LOUIS_IMAGE=" + process.env.LOUIS_IMAGE);
   if (cfg.embedding?.baseUrl) {
     lines.push("LOUIS_EMBEDDING_BASE_URL=" + toContainerUrl(cfg.embedding.baseUrl));
     lines.push("LOUIS_EMBEDDING_MODEL=" + envQuote(cfg.embedding.model || ""));

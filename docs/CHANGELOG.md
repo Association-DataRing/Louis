@@ -48,8 +48,20 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   administrateur à un projet dont il n'est pas membre.
 - **Conservation des conversations** : durée réglable dans `/admin/cabinet`.
 
+- **Journaux** : une panne de la base n'y écrit plus le texte des documents, des
+  questions ou des réponses.
+- **Quota** : les modèles OpenRouter à prix variable (`openrouter/auto`) faisaient
+  baisser la consommation. Leur coût est maintenant inconnu, donc non compté.
+- **PDF piégé** : un fichier aux centaines de milliers de fragments ne bloque plus
+  le serveur.
+- **Recherche** : les documents indexés en 0.3.0 avec un modèle local restent
+  trouvables après la mise à jour, sans réindexation.
+- **Installeur** : le registre donné par `LOUIS_IMAGE` est gardé dans le `.env`.
+
 ### 2026-12-30 : interface
 
+- **Chat** : le panneau de document prend 60 % de la largeur au plus. Sur un
+  portable, il ne laissait que 264 px à la conversation.
 - **Chat** : l'équipe d'agents, les pièces jointes et le texte en cours de saisie
   sont conservés d'un tour à l'autre et au rechargement.
 - **Chat** : modifier une question, relancer ou arrêter une réponse ne scinde

@@ -170,7 +170,7 @@ export function DocPanel({
 
   return (
     <aside
-      className={`flex h-full shrink-0 flex-col border-l border-border bg-card/40 w-[520px] lg:w-[640px] xl:w-[760px] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:bg-background ${
+      className={`flex h-full shrink-0 flex-col border-l border-border bg-card/40 w-3/5 max-w-[760px] max-lg:fixed max-lg:inset-0 max-lg:z-50 max-lg:w-full max-lg:max-w-none max-lg:bg-background ${
         closing
           ? "motion-safe:animate-out motion-safe:fade-out-0 motion-safe:slide-out-to-right-6 motion-safe:duration-200"
           : "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-300 motion-safe:ease-out"
