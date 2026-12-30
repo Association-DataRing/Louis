@@ -82,4 +82,23 @@ describe("pdfToMarkdown", () => {
     expect(md).not.toMatch(/^#/m);
     expect(md).not.toMatch(/^-\s/m);
   });
+
+  it("fragments dans le désordre et petits écarts de hauteur → lignes reconstituées", async () => {
+    state.items = [
+      item("fin de la deuxième.", 12, 300, 667, 200),
+      item("Première ligne", 12, 72, 680, 100),
+      item("Deuxième ligne,", 12, 72, 668, 220),
+      item("jusqu'au bout.", 12, 180, 681, 320),
+    ];
+    expect(await pdfToMarkdown(Buffer.from(""))).toBe(
+      "Première ligne jusqu'au bout. Deuxième ligne, fin de la deuxième."
+    );
+  });
+
+  it("PDF piégé : 200 000 lignes distinctes sans bloquer le serveur", async () => {
+    state.items = Array.from({ length: 200_000 }, (_, i) => item("x", 10, 72, i * 20));
+    const start = performance.now();
+    await pdfToMarkdown(Buffer.from(""));
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
 });
