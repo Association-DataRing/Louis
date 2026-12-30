@@ -26,6 +26,7 @@ import {
   readFileSync,
   rmSync,
   chmodSync,
+  copyFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
@@ -34,6 +35,7 @@ import path from "node:path";
 const COMPOSE_FILE = "docker-compose.prod.yml";
 const DEFAULT_REPO_RAW =
   "https://raw.githubusercontent.com/Association-DataRing/Louis/main";
+const DEFAULT_IMAGE = "ghcr.io/association-dataring/louis";
 
 // ── ANSI ─────────────────────────────────────────────────────────────────────
 const useColor =
@@ -188,7 +190,9 @@ ${bold("Options")}
                            le premier port libre au-dessus s'il est occupé)
   --model <id>             Modèle par défaut à activer      (défaut : le premier
                            du catalogue pour le provider choisi)
-  --tag <version>          Tag d'image (ex. v0.2.0)         (défaut : latest)
+  --tag <version>          Version de Louis (ex. 0.3.0)     (défaut : latest)
+                           En mise à jour : passe à cette version et s'y tient,
+                           latest pour suivre à nouveau la dernière.
   --repo-raw <url>         Base raw GitHub (fork / miroir)
   -h, --help               Affiche cette aide.
 
@@ -625,27 +629,114 @@ function writeEnvFile(envPath, cfg) {
   writeFileSync(envPath, lines.join("\n") + "\n", { mode: 0o600 });
 }
 
-function writeUpdateScripts(dir) {
+/**
+ * update.sh et update.ps1 relancent l'installeur, seul à savoir récupérer le
+ * compose de la bonne version. backup.sh et restore.sh sont livrés tels quels.
+ */
+function writeScripts(dir, repoRaw) {
+  const mirror = repoRaw === DEFAULT_REPO_RAW ? "" : ` --repo-raw "${repoRaw}"`;
   const sh = `#!/usr/bin/env bash
-# Met Louis à jour (image + redémarrage). Données et secrets (.env) conservés.
+# Met Louis à jour (compose, images, redémarrage). Données et .env conservés.
+# Pour viser une version : ./update.sh --tag 0.3.0
 set -euo pipefail
 cd "$(dirname "$0")"
-DOCKER="docker"; docker info >/dev/null 2>&1 || DOCKER="sudo docker"
-echo "Mise à jour de Louis…"
-$DOCKER compose -f ${COMPOSE_FILE} pull
-$DOCKER compose -f ${COMPOSE_FILE} up -d
-echo "Louis est à jour."
+exec npx -y "\${LOUIS_INSTALLER:-github:Association-DataRing/Louis#installer}" --yes --dir "$PWD"${mirror} "$@"
 `;
   writeFileSync(path.join(dir, "update.sh"), sh);
-  chmodSync(path.join(dir, "update.sh"), 0o755);
-  const ps = `$ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
-Write-Host "Mise a jour de Louis..."
-docker compose -f ${COMPOSE_FILE} pull
-docker compose -f ${COMPOSE_FILE} up -d
-Write-Host "Louis est a jour."
+  const ps = `# Met Louis a jour (compose, images, redemarrage). Donnees et .env conserves.
+# Pour viser une version : .\\update.ps1 --tag 0.3.0
+$Installer = if ($env:LOUIS_INSTALLER) { $env:LOUIS_INSTALLER } else { "github:Association-DataRing/Louis#installer" }
+& npx.cmd -y $Installer --yes --dir $PSScriptRoot${mirror} @args
+exit $LASTEXITCODE
 `;
   writeFileSync(path.join(dir, "update.ps1"), ps);
+  for (const f of ["backup.sh", "restore.sh"])
+    copyFileSync(new URL(f, import.meta.url), path.join(dir, f));
+  for (const f of ["update.sh", "backup.sh", "restore.sh"])
+    chmodSync(path.join(dir, f), 0o755);
+}
+
+// ── Version ──────────────────────────────────────────────────────────────────
+/** `v0.3.0` (tag git) devient `0.3.0` : nos images sont publiées sans le `v`. */
+function normalizeVersion(raw) {
+  const v = String(raw).trim().replace(/^(["'])(.*)\1$/, "$2").replace(/^v(?=\d)/, "");
+  if (!v) return "latest";
+  if (!/^\w[\w.-]{0,127}$/.test(v)) die(`Version invalide : ${v}`);
+  return v;
+}
+
+const compareVersions = (a, b) => a.localeCompare(b, "en", { numeric: true });
+
+/** Image de l'app, avec la même priorité que Compose : terminal, puis .env. */
+const imageName = (envPath) =>
+  process.env.LOUIS_IMAGE ||
+  (existsSync(envPath) && readEnvValue(envPath, "LOUIS_IMAGE").trim()) ||
+  DEFAULT_IMAGE;
+
+/** Étiquette posée par release.yml sur l'image (version, commit), ou "". */
+function imageLabel(ref, name) {
+  const r = runDocker([
+    "image",
+    "inspect",
+    "--format",
+    `{{index .Config.Labels "org.opencontainers.image.${name}"}}`,
+    ref,
+  ]);
+  return r.status === 0 ? r.stdout.trim() : "";
+}
+
+/**
+ * Jusqu'à la 0.3.0, l'image `migrate` supprime de la base tout ce que sa version
+ * ne connaît pas : y revenir détruirait des données, clés de documents comprises.
+ */
+function refuseUnsafeDowngrade(installed, target) {
+  if (!/^\d/.test(target) || compareVersions(target, "0.3.0") > 0) return;
+  if (/^\d/.test(installed) && compareVersions(installed, target) <= 0) return;
+  die(
+    `Retour à la version ${target} refusé (installée : ${installed || "inconnue"}) : cette version effacerait des données.\n` +
+      "    Restaurez plutôt une sauvegarde antérieure, voir docs/admin/backups.md."
+  );
+}
+
+/**
+ * Base déjà présente pour ce dossier, ou null. Compose nomme le volume d'après
+ * le dossier : deux dossiers `louis` partagent donc les mêmes données.
+ */
+function existingDatabase(installDir) {
+  const r = runDocker(
+    ["compose", "--project-directory", installDir, "-f", "-", "config", "--format", "json"],
+    { input: "services: {x: {image: x, volumes: ['louis-postgres:/x']}}\nvolumes: {louis-postgres: {}}\n" }
+  );
+  if (r.status !== 0) die(`docker compose a échoué : ${(r.stderr || "").trim()}`);
+  const config = JSON.parse(r.stdout);
+  const volume = config.volumes["louis-postgres"].name;
+  if (runDocker(["volume", "inspect", volume]).status !== 0) return null;
+  return { name: config.name, volume };
+}
+
+/** Pas de .env ici, mais une base existe : de nouveaux secrets la rendraient inaccessible. */
+function refuseSecondInstall(installDir) {
+  const found = existingDatabase(installDir);
+  if (!found) return;
+  const { name, volume } = found;
+  const origin = (
+    runDocker([
+      "ps", "-a",
+      "--filter", `label=com.docker.compose.project=${name}`,
+      "--format", '{{.Label "com.docker.compose.project.working_dir"}}',
+    ]).stdout || ""
+  )
+    .split("\n")
+    .find(Boolean);
+  const lost = origin && !existsSync(path.join(origin, ".env"));
+  die(
+    `Louis est déjà installé sur cette machine${origin ? ` dans ${origin}` : ""} (volume Docker ${volume}). Rien n'a été modifié.\n` +
+      (lost
+        ? "    Son fichier .env a disparu. Remettez-le depuis une sauvegarde, puis relancez.\n"
+        : `    Pour le mettre à jour : relancez avec --dir "${origin || "dossier d'origine, celui du .env"}"\n`) +
+      `    Pour une seconde instance : prenez un autre nom de dossier, par exemple --dir ${path.basename(installDir)}-2\n` +
+      "    Repartir de zéro : voir « Désinstallation » dans docs/installation/one-command.md"
+  );
 }
 
 async function downloadCompose(repoRaw, dest) {
@@ -654,11 +745,40 @@ async function downloadCompose(repoRaw, dest) {
     res = await fetch(`${repoRaw}/${COMPOSE_FILE}`);
   } catch {
     // `fetch failed` tel quel n'aide personne : nommer la cause probable.
-    throw new Error(`Impossible de joindre ${repoRaw} — vérifiez votre connexion Internet.`);
+    throw new Error(`Impossible de joindre ${repoRaw}. Vérifiez votre connexion Internet.`);
   }
   if (!res.ok)
     throw new Error(`Téléchargement de ${COMPOSE_FILE} impossible (HTTP ${res.status}).`);
-  writeFileSync(dest, await res.text());
+  const text = await res.text();
+  if (existsSync(dest) && readFileSync(dest, "utf8") !== text) {
+    const kept = `${dest}.${new Date().toISOString().replace(/[:.]/g, "-")}.bak`;
+    copyFileSync(dest, kept);
+    warnLine(`Ancien compose gardé dans ${path.basename(kept)}. Si vous l'aviez modifié, reportez vos changements.`);
+  }
+  writeFileSync(dest, text);
+}
+
+/**
+ * Télécharge l'image de l'app, puis le compose du commit dont elle est issue :
+ * celui de `main` peut réclamer des services que cette version n'a pas.
+ */
+async function fetchRelease(installDir, repoRaw, version) {
+  const envPath = path.join(installDir, ".env");
+  const ref = `${imageName(envPath)}:${version}`;
+  info(gray(`Téléchargement de Louis (${version})…`));
+  if (runDocker(["pull", ref], { stdio: "inherit" }).status !== 0)
+    die(`Image ${ref} introuvable ou injoignable. Vérifiez la version et votre connexion Internet.`);
+
+  const commit = imageLabel(ref, "revision");
+  const base = commit ? repoRaw.replace(/\/main$/, `/${commit}`) : repoRaw;
+  const sp = spinner("Téléchargement du docker-compose");
+  try {
+    await downloadCompose(base, path.join(installDir, COMPOSE_FILE));
+    sp.succeed(`${COMPOSE_FILE} à jour`);
+  } catch (e) {
+    sp.fail(e.message);
+    die("Rien n'a été démarré ni arrêté. Relancez la commande.");
+  }
 }
 
 // ── Ensemencement admin + clé provider via l'image « migrate » ───────────────
@@ -667,6 +787,18 @@ function readEnvValue(envPath, key) {
     .split("\n")
     .find((l) => l.startsWith(key + "="));
   return line ? line.slice(key.length + 1) : "";
+}
+
+/** Remplace (ou ajoute) une variable du .env, sans toucher au reste. */
+function setEnvValue(envPath, key, value) {
+  const text = readFileSync(envPath, "utf8");
+  const line = new RegExp(`^${key}=.*$`, "m");
+  writeFileSync(
+    envPath,
+    line.test(text)
+      ? text.replace(line, `${key}=${value}`)
+      : text.replace(/\n?$/, `\n${key}=${value}\n`)
+  );
 }
 
 /**
@@ -806,6 +938,11 @@ async function main() {
   out(dim("  L'IA juridique souveraine — installateur"));
 
   const repoRaw = conf(args.flags, "repo-raw", "LOUIS_REPO_RAW", DEFAULT_REPO_RAW);
+  // Recopiée dans update.sh et update.ps1.
+  if (!/^https?:\/\/[\w.:/@~%+-]+$/.test(repoRaw)) die(`URL --repo-raw invalide : ${repoRaw}`);
+  const askedVersion = conf(args.flags, "tag", "LOUIS_VERSION", "");
+  // Compose préfère le terminal au .env : seul le .env doit fixer la version.
+  delete process.env.LOUIS_VERSION;
 
   // 1. Docker
   await ensureDocker();
@@ -825,7 +962,17 @@ async function main() {
     info(gray("Mise à jour : configuration et secrets conservés."));
     mkdirSync(installDir, { recursive: true });
     const knownPort = readEnvValue(envPath, "LOUIS_PORT") || "3000";
-    await refreshAndStart(installDir, repoRaw, knownPort, true);
+    const savedVersion = readEnvValue(envPath, "LOUIS_VERSION");
+    const version = normalizeVersion(askedVersion || savedVersion);
+    if (askedVersion && existingDatabase(installDir)) {
+      const current = `${imageName(envPath)}:${normalizeVersion(savedVersion)}`;
+      refuseUnsafeDowngrade(imageLabel(current, "version"), version);
+    }
+    step("Mise à jour");
+    await fetchRelease(installDir, repoRaw, version);
+    if (version !== (savedVersion || "latest")) setEnvValue(envPath, "LOUIS_VERSION", version);
+    writeScripts(installDir, repoRaw);
+    await refreshAndStart(installDir, knownPort);
 
     // Rattrapage : une instance peut tourner sans compte administrateur si
     // l'ensemencement avait échoué à l'installation (image trop ancienne pour
@@ -856,6 +1003,8 @@ async function main() {
     return;
   }
 
+  refuseSecondInstall(installDir);
+
   // Port : plus jamais demandé. Un cabinet d'avocats n'a pas à savoir ce
   // qu'est un port HTTP — 3000 par défaut, et on glisse au suivant libre s'il
   // est occupé. `--port` / LOUIS_PORT restent là pour les cas explicites.
@@ -873,7 +1022,7 @@ async function main() {
   }
 
   // Version
-  const version = conf(args.flags, "tag", "LOUIS_VERSION", "latest");
+  const version = normalizeVersion(askedVersion);
 
   // Options avancées (souveraineté). Elles étaient auparavant joignables
   // UNIQUEMENT en interactif : en `--yes`, LOUIS_EMBEDDING_* et
@@ -912,21 +1061,14 @@ async function main() {
   // 5. Écriture des fichiers
   step("Préparation");
   mkdirSync(installDir, { recursive: true });
-  const sp = spinner("Téléchargement du docker-compose");
-  try {
-    await downloadCompose(repoRaw, path.join(installDir, COMPOSE_FILE));
-    sp.succeed(`${COMPOSE_FILE} à jour`);
-  } catch (e) {
-    sp.fail(e.message);
-    process.exit(1);
-  }
+  await fetchRelease(installDir, repoRaw, version);
   writeEnvFile(envPath, cfg);
-  writeUpdateScripts(installDir);
+  writeScripts(installDir, repoRaw);
   okLine(`Secrets générés dans ${gray(envPath)}`);
   warnLine("Sauvegardez ce .env : ENCRYPTION_KEY chiffre vos clés et est irremplaçable.");
 
   // 6. Démarrage + attente
-  await refreshAndStart(installDir, repoRaw, port, false);
+  await refreshAndStart(installDir, port);
 
   // 7. Ensemencement admin + clé
   let seeded = false;
@@ -1135,20 +1277,8 @@ async function collectAdmin(args, interactive) {
   return { name: aName, email: aEmail, password: aPass };
 }
 
-async function refreshAndStart(installDir, repoRaw, port, isUpdate) {
-  step(isUpdate ? "Mise à jour" : "Démarrage");
-  if (isUpdate) {
-    // Rafraîchit le compose (aucun secret dedans).
-    const sp = spinner("Rafraîchissement du docker-compose");
-    try {
-      await downloadCompose(repoRaw, path.join(installDir, COMPOSE_FILE));
-      sp.succeed(`${COMPOSE_FILE} à jour`);
-    } catch (e) {
-      sp.fail(e.message);
-    }
-    writeUpdateScripts(installDir);
-  }
-
+async function refreshAndStart(installDir, port) {
+  step("Démarrage");
   // ponytail: pas de spinner ici — `docker compose pull` écrit sa propre
   // barre de progression sur le même terminal (stdio: inherit) et les deux
   // se marchent dessus. Une ligne d'attente suffit.
@@ -1162,11 +1292,14 @@ async function refreshAndStart(installDir, repoRaw, port, isUpdate) {
     cwd: installDir,
     stdio: "inherit",
   });
-  if (up.status !== 0) die("Échec du démarrage de la stack (docker compose up).");
+  const logs = `cd "${installDir}" && ${dockerCmd.join(" ")} compose -f ${COMPOSE_FILE} logs app migrate`;
+  if (up.status !== 0) die(`Échec du démarrage. Diagnostic : ${logs}`);
   okLine("Stack démarrée");
 
   const sp = spinner("Démarrage de Louis (application du schéma + app)");
-  const url = `http://localhost:${port}/api/health`;
+  // /api/ready interroge la base et Redis ; /api/health répond même sans eux.
+  const url = `http://localhost:${port}/api/ready`;
+  let checks = null;
   for (let i = 0; i < 90; i++) {
     try {
       const res = await fetch(url);
@@ -1174,15 +1307,17 @@ async function refreshAndStart(installDir, repoRaw, port, isUpdate) {
         sp.succeed(`Louis répond sur http://localhost:${port}`);
         return;
       }
+      checks = (await res.json()).checks;
     } catch {
       /* pas encore prêt */
     }
     await sleep(2000);
   }
-  sp.fail("Louis ne répond pas");
-  die(
-    `Diagnostic : cd ${installDir} && ${dockerCmd.join(" ")} compose -f ${COMPOSE_FILE} logs app migrate`
-  );
+  const down = Object.entries(checks || {})
+    .filter(([, c]) => !c.ok)
+    .map(([name]) => (name === "db" ? "la base de données" : name));
+  sp.fail(down.length ? `Louis a démarré, mais ne joint pas : ${down.join(", ")}` : "Louis ne répond pas");
+  die(`Diagnostic : ${logs}`);
 }
 
 function done(port, { admin, provider, update = false, seedFailed = false, seedNote = null }) {
