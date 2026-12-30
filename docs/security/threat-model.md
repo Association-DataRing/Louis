@@ -28,7 +28,7 @@ Document complémentaire de [`../../SECURITY.md`](../../SECURITY.md).
 - **Audit** : chaque échec est loggué dans `audit_log` avec la raison
   (`unknown` / `inactive` / `bad_password`).
 - **Limite** : pendant une attaque, le titulaire ne peut pas se connecter depuis
-  un nouvel appareil. Sans Redis, aucune de ces limites ne s'applique.
+  un nouvel appareil. Sans Redis, elles sont comptées en mémoire, par processus.
 
 ### 2. Vol de session JWT
 

@@ -29,7 +29,7 @@ dans le compose.
 
 | Variable | Requis | Défaut | Description |
 |---|---|---|---|
-| `REDIS_URL` | non | `redis://localhost:6379` | Utilisé pour le rate-limit. Si Redis est down, fail-open (autorise mais log) |
+| `REDIS_URL` | non | `redis://localhost:6379` | Utilisé pour le rate-limit. Si Redis est arrêté, les mêmes plafonds sont comptés en mémoire, et le journal le signale |
 
 ## Stockage S3-compatible
 

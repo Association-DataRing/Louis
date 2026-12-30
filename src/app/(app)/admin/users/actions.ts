@@ -74,6 +74,13 @@ export async function createUser(
 }
 
 /**
+ * Postgres accepte un même UUID sous plusieurs écritures (majuscules, sans
+ * tirets). Les gardes « pas soi-même » et « dernier administrateur » comparent
+ * des chaînes : sans cette forme unique, elles se contournaient.
+ */
+const canonicalId = (id: string) => z.uuid().parse(id).toLowerCase();
+
+/**
  * Applique `change` sauf s'il retire le dernier administrateur actif, sans quoi
  * plus personne n'administre l'instance. Les lignes des administrateurs sont
  * verrouillées : deux admins qui se retirent l'un l'autre passent à la suite, et
@@ -103,6 +110,7 @@ async function unlessLastAdmin(
 
 export async function toggleUserActive(id: string): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
   // Prevent admin from deactivating themselves to avoid locking out their own session.
   if (id === adminId) {
     return { ok: false, error: "Vous ne pouvez pas désactiver votre compte." };
@@ -162,6 +170,7 @@ export async function deleteUser(
   id: string
 ): Promise<{ ok: true } | { ok: false; error: string; shared?: SharedSummary }> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
   if (id === adminId) {
     return { ok: false, error: "Vous ne pouvez pas supprimer votre compte." };
   }
@@ -215,6 +224,8 @@ export async function transferUserSharedData(
   heirId: string | null
 ): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
+  heirId = heirId && canonicalId(heirId);
   const [from] = await db
     .select({ email: users.email })
     .from(users)
@@ -225,11 +236,11 @@ export async function transferUserSharedData(
   const held = await getSharedHoldings(id);
   let heir: { id: string; email: string } | undefined;
   if (held.projects.length > 0) {
-    if (heirId !== id && z.uuid().safeParse(heirId).success) {
+    if (heirId && heirId !== id) {
       [heir] = await db
         .select({ id: users.id, email: users.email })
         .from(users)
-        .where(and(eq(users.id, heirId!), eq(users.isActive, true)))
+        .where(and(eq(users.id, heirId), eq(users.isActive, true)))
         .limit(1);
     }
     if (!heir) {
@@ -270,6 +281,7 @@ export async function setUserRole(
   role: "admin" | "member"
 ): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
   if (id === adminId) {
     return {
       ok: false,
@@ -309,6 +321,7 @@ export async function updateUserQuota(
   monthlyQuotaCents: number | null
 ): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
   if (monthlyQuotaCents != null) {
     if (!Number.isInteger(monthlyQuotaCents) || monthlyQuotaCents < 0) {
       return {
@@ -349,6 +362,7 @@ export async function resetUserPassword(
   newPassword: string
 ): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
   if (!newPassword || newPassword.length < 10) {
     return { ok: false, error: "Mot de passe trop court (10 minimum)." };
   }
@@ -375,6 +389,7 @@ export async function resetUserPassword(
  */
 export async function resetUserTwoFactor(id: string): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
+  id = canonicalId(id);
   if (id === adminId) {
     return {
       ok: false,

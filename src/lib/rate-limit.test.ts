@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
+const redis = vi.hoisted(() => ({ up: true }));
+
 // Mock du module Redis avant l'import du sujet — sinon ioredis tente une
 // connexion au démarrage du test runner.
 vi.mock("./redis", () => {
@@ -21,7 +23,7 @@ vi.mock("./redis", () => {
   };
   return {
     getRedis: () => fake,
-    getRedisReady: async () => fake,
+    getRedisReady: async () => (redis.up ? fake : null),
   };
 });
 
@@ -126,5 +128,20 @@ describe("rate-limit: plafond par compte", () => {
       Array.from({ length: 50 }, () => rateLimit("account", "d@cabinet.fr"))
     );
     expect(all.filter((r) => r.allowed)).toHaveLength(20);
+  });
+
+  it("tient sans Redis, et rend toujours les réussites", async () => {
+    redis.up = false;
+    try {
+      for (let i = 0; i < 30; i++) {
+        const rl = await rateLimit("totp", "e");
+        expect(rl.allowed).toBe(true);
+        await refundRateLimit("totp", "e", rl);
+      }
+      for (let i = 0; i < 10; i++) await rateLimit("totp", "e");
+      expect((await rateLimit("totp", "e")).allowed).toBe(false);
+    } finally {
+      redis.up = true;
+    }
   });
 });

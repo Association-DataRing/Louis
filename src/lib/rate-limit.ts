@@ -14,10 +14,9 @@ import { log } from "./log";
  * fenêtre. Acceptable pour le contexte multi-user d'un cabinet — les
  * limites annoncées sont des ordres de grandeur, pas des seuils chirurgicaux.
  *
- * Fail-open si Redis indisponible : on log une warning et on autorise. Une
- * panne Redis ne doit pas bloquer un cabinet en pleine consultation client.
- * Pour les usages où le fail-open est dangereux (paiements, etc.), il
- * faudrait fail-close — pas applicable ici.
+ * Redis indisponible : le compte se poursuit en mémoire, avec les mêmes
+ * plafonds. Une panne ne bloque pas le cabinet, et n'ouvre pas non plus les
+ * essais illimités de mots de passe ou de codes 2FA.
  */
 export type RateLimitResult = {
   allowed: boolean;
@@ -70,6 +69,22 @@ const BUCKET_CONFIG: Record<
     label: "totp/15min",
   },
 };
+
+// ponytail: un compteur par processus. Avec plusieurs réplicas sans Redis, le
+// plafond réel est multiplié d'autant.
+const memory = new Map<string, number>();
+const MEMORY_MAX_KEYS = 50_000;
+
+function countInMemory(key: string): number {
+  const count = (memory.get(key) ?? 0) + 1;
+  // Réinsérée en fin de Map : les clés sacrifiées sont les plus anciennes.
+  memory.delete(key);
+  memory.set(key, count);
+  if (memory.size > MEMORY_MAX_KEYS) {
+    memory.delete(memory.keys().next().value as string);
+  }
+  return count;
+}
 
 function readLimit(bucket: RateLimitBucket): number {
   const cfg = BUCKET_CONFIG[bucket];
@@ -129,12 +144,16 @@ export async function rateLimit(
       limit,
     };
   } catch (err) {
-    // Redis indisponible — on autorise pour ne pas casser l'app, mais on
-    // log pour que l'admin voie le problème dans son monitoring.
-    log.warn("rate-limit", `Redis indisponible, fail-open sur ${cfg.label}`, {
+    log.warn("rate-limit", `Redis indisponible, ${cfg.label} compté en mémoire`, {
       error: err instanceof Error ? err.message : err,
     });
-    return { allowed: true, remaining: limit, resetAt, limit };
+    const count = countInMemory(key);
+    return {
+      allowed: count <= limit,
+      remaining: Math.max(0, limit - count),
+      resetAt,
+      limit,
+    };
   }
 }
 
@@ -151,9 +170,11 @@ export async function refundRateLimit(
   if (limit === 0) return;
   const { windowSeconds } = BUCKET_CONFIG[bucket];
   const key = `rl:${bucket}:${identifier}:${resetAt - windowSeconds * 1000}`;
+  const local = memory.get(key);
+  if (local) memory.set(key, local - 1);
   try {
     const redis = await getRedisReady();
-    if (!redis) return;
+    if (!redis || local) return;
     await redis.decr(key);
     // DECR recrée une clé expirée entre-temps : sans ceci, elle resterait.
     await redis.expire(key, windowSeconds + 5);

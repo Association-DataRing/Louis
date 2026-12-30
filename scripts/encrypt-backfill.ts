@@ -5,13 +5,13 @@
  *   npx tsx scripts/encrypt-backfill.ts [--dry-run] [--batch=50]
  *
  * Chiffre les documents dont enc_dek IS NULL (= non encore chiffrés).
- * Remplace le blob S3 par le ciphertext XChaCha20, stocke les champs
- * enc_* en DB, et met extracted_text à null (le texte vit désormais dans
+ * Écrit le ciphertext XChaCha20 sous une NOUVELLE clé S3, stocke les champs
+ * enc_* en DB, supprime ensuite l'original (une coupure en route ne perd rien), et met extracted_text à null (le texte vit désormais dans
  * enc_extracted_text). Chiffre ensuite les aperçus PDF restés en clair.
  */
 
 import "dotenv/config";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import { db } from "../src/db";
 import { documents } from "../src/db/schema";
 import { deleteObject, getObjectBytes, uploadObject } from "../src/lib/storage";
@@ -30,7 +30,8 @@ const BATCH = batchArg ? parseInt(batchArg.split("=")[1], 10) : 50;
 async function run() {
   console.log(`[backfill] démarrage — dry-run=${DRY_RUN} batch=${BATCH}`);
 
-  let offset = 0;
+  // Parcours par id croissant : un document en erreur est dépassé, pas repris.
+  let lastId: string | undefined;
   let totalOk = 0;
   let totalErr = 0;
 
@@ -43,13 +44,18 @@ async function run() {
         extractedText: documents.extractedText,
       })
       .from(documents)
-      .where(isNull(documents.encDek))
-      .limit(BATCH)
-      .offset(offset);
+      .where(
+        and(
+          isNull(documents.encDek),
+          lastId ? gt(documents.id, lastId) : undefined
+        )
+      )
+      .orderBy(asc(documents.id))
+      .limit(BATCH);
 
     if (batch.length === 0) break;
 
-    const errBefore = totalErr;
+    lastId = batch[batch.length - 1].id;
     for (const doc of batch) {
       try {
         // Télécharger le blob en clair depuis S3
@@ -80,12 +86,14 @@ async function run() {
         }
 
         if (!DRY_RUN) {
-          // Upload du blob chiffré (remplace le blob en clair)
-          await uploadObject(doc.storageKey, encryptedBuffer, doc.contentType);
-          // Mise à jour en DB
+          // La clé de chiffrement n'existe qu'en mémoire jusqu'à la mise à jour
+          // en base : écraser l'original avant elle le rendrait illisible.
+          const newKey = `${doc.storageKey}.enc`;
+          await uploadObject(newKey, encryptedBuffer, doc.contentType);
           await db
             .update(documents)
             .set({
+              storageKey: newKey,
               encDek,
               dekNonce,
               encExtractedText,
@@ -93,6 +101,12 @@ async function run() {
               extractedText: null,
             })
             .where(eq(documents.id, doc.id));
+          await deleteObject(doc.storageKey).catch((err) =>
+            console.error(
+              `[backfill] original en clair non supprimé : ${doc.storageKey}`,
+              err
+            )
+          );
         }
 
         totalOk++;
@@ -104,11 +118,6 @@ async function run() {
         console.error(`[backfill] erreur doc ${doc.id}:`, err);
       }
     }
-
-    // Pour DRY_RUN : avance l'offset (sinon le même batch revient toujours).
-    // Pour le run réel : les docs mis à jour ne figurent plus dans la requête.
-    // Ceux en erreur y restent : on les dépasse, sinon la boucle est infinie.
-    offset += DRY_RUN ? batch.length : totalErr - errBefore;
   }
 
   console.log(
