@@ -93,3 +93,13 @@ describe("rate-limit: helpers HTTP", () => {
     expect(res.headers.get("RateLimit-Limit")).toBe("10");
   });
 });
+
+describe("rate-limit: plafond par compte", () => {
+  it("bloque au 21e essai par défaut, sans toucher les autres comptes", async () => {
+    for (let i = 0; i < 20; i++) {
+      expect((await rateLimit("account", "a@cabinet.fr")).allowed).toBe(true);
+    }
+    expect((await rateLimit("account", "a@cabinet.fr")).allowed).toBe(false);
+    expect((await rateLimit("account", "b@cabinet.fr")).allowed).toBe(true);
+  });
+});

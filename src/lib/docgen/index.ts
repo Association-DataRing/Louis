@@ -129,6 +129,8 @@ export async function storeBuffer({
   let encExtractedText: string | null = null;
   let extractedTextNonce: string | null = null;
   let encDek: string;
+  let previewStorageKey: string | null = null;
+  let previewNonce: string | null = null;
   try {
     const encBlob = await encryptWithDek(buffer, dek);
     encryptedBuffer = encBlob.ciphertext;
@@ -142,29 +144,30 @@ export async function storeBuffer({
       extractedTextNonce = encText.nonce;
     }
     encDek = wrapDek(dek);
-  } finally {
-    dek.fill(0);
-  }
 
-  await uploadObject(baseKey, encryptedBuffer, contentType);
+    await uploadObject(baseKey, encryptedBuffer, contentType);
 
-  // Pour les fichiers Office, on tente une conversion LibreOffice → PDF pour avoir
-  // un preview visuellement identique à ce que l'utilisateur verra dans
-  // Word. Échec silencieux : on retombe sur la preview HTML mammoth.
-  let previewStorageKey: string | null = null;
-  if (PREVIEWABLE[contentType]) {
-    const pdfBuffer = await docxToPdf(buffer, PREVIEWABLE[contentType]);
+    // Pour les fichiers Office, on tente une conversion LibreOffice → PDF pour avoir
+    // un preview visuellement identique à ce que l'utilisateur verra dans
+    // Word. Échec silencieux : on retombe sur la preview HTML mammoth.
+    const pdfBuffer = PREVIEWABLE[contentType]
+      ? await docxToPdf(buffer, PREVIEWABLE[contentType])
+      : null;
     if (pdfBuffer) {
-      previewStorageKey = `${baseKey}.preview.pdf`;
       try {
-        await uploadObject(previewStorageKey, pdfBuffer, CONTENT_TYPES.pdf);
+        const encPreview = await encryptWithDek(pdfBuffer, dek);
+        const key = `${baseKey}.preview.pdf`;
+        await uploadObject(key, encPreview.ciphertext, CONTENT_TYPES.pdf);
+        previewStorageKey = key;
+        previewNonce = encPreview.nonce;
       } catch (err) {
         log.warn("docgen", "preview PDF upload failed", {
           error: err instanceof Error ? err.message : err,
         });
-        previewStorageKey = null;
       }
     }
+  } finally {
+    dek.fill(0);
   }
 
   const [row] = await db
@@ -180,6 +183,7 @@ export async function storeBuffer({
       sizeBytes: buffer.length,
       storageKey: baseKey,
       previewStorageKey,
+      previewNonce,
       encDek,
       dekNonce,
       encExtractedText,

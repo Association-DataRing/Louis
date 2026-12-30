@@ -6,9 +6,9 @@ Louis stocke trois types de données critiques :
    chiffrées, connecteurs, audit log, workflows, projets, etc.
 2. **Object storage (S3-compatible)** : binaires des documents uploadés
    (PDF, DOCX, texte) + PDFs preview générés
-3. **`ENCRYPTION_KEY` et `AUTH_SECRET`** : si perdues, toutes les clés
-   provider stockées deviennent inutilisables, et toutes les sessions JWT
-   sont invalidées
+3. **`ENCRYPTION_KEY` et `AUTH_SECRET`** : sans la première, les documents
+   chiffrés et les clés de providers sont perdus. Sans la seconde, les
+   utilisateurs doivent seulement se reconnecter.
 
 Une stratégie de backup robuste couvre les trois.
 
@@ -30,17 +30,9 @@ Variables requises :
 
 ### Pourquoi une passphrase distincte d'`ENCRYPTION_KEY` ?
 
-Si vous rotez `ENCRYPTION_KEY` (typiquement parce qu'elle a fuité ou pour
-respecter une politique), Louis re-chiffre toutes les provider keys en DB
-avec la nouvelle. **L'ancien backup, chiffré avec l'ancienne `ENCRYPTION_KEY`,
-contient les anciennes clés re-chiffrées**. Donc :
-
-- Si vous utilisez `ENCRYPTION_KEY` comme passphrase de backup, la
-  rotation rend l'ancien backup inrestaurable (vous n'avez plus l'ancienne
-  clé)
-- Avec une `BACKUP_PASSPHRASE` indépendante, vous pouvez restaurer un
-  ancien backup, puis re-chiffrer les provider keys avec la nouvelle
-  `ENCRYPTION_KEY`
+Une sauvegarde contient des données chiffrées avec l'`ENCRYPTION_KEY` du moment.
+Après une rotation, il faut donc l'**ancienne** clé pour s'en servir. Avec la même
+valeur pour les deux, une fuite de l'une livrerait aussi l'autre.
 
 ### Cron exemple
 
@@ -76,10 +68,10 @@ gestionnaire de secrets (Vault, AWS Secrets Manager, Scaleway Secret
 Manager, OVH KMS, 1Password Business, Bitwarden Business). **JAMAIS** dans
 le repo, JAMAIS dans le backup non chiffré.
 
-En cas de perte d'`ENCRYPTION_KEY` : les conversations / documents
-restent lisibles (pas chiffrés en DB), mais **toutes les provider keys et
-connecteurs deviennent inutilisables**. Les utilisateurs devront
-re-saisir leurs clés.
+En cas de perte d'`ENCRYPTION_KEY`, **les documents chiffrés sont perdus
+définitivement**, comme les clés de providers et de connecteurs. Seules les
+conversations restent lisibles. Pour la changer sans perte :
+[`../security/secret-rotation.md`](../security/secret-rotation.md).
 
 ## Test de restauration
 
@@ -88,6 +80,6 @@ au moins :
 
 1. Cloner Louis dans un dossier de staging
 2. Restaurer un dump récent
-3. Configurer une `ENCRYPTION_KEY` test
+3. Utiliser l'`ENCRYPTION_KEY` en vigueur à la date du dump
 4. Tenter de lister les utilisateurs, les conversations, et un document
 5. Confirmer que la décompression et l'authentification fonctionnent

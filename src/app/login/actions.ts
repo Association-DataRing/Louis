@@ -29,6 +29,11 @@ async function getClientIp(): Promise<string> {
   return "unknown";
 }
 
+function tooManyAttempts(resetAt: number): string {
+  const retryS = Math.ceil((resetAt - Date.now()) / 1000);
+  return `Trop de tentatives. Réessayez dans ${retryS} secondes.`;
+}
+
 /**
  * Login en deux temps, piloté par le champ caché `step` :
  *
@@ -61,16 +66,15 @@ export async function loginAction(
   const ip = await getClientIp();
   const rl = await rateLimit("login", ip);
   if (!rl.allowed) {
-    const retryS = Math.ceil((rl.resetAt - Date.now()) / 1000);
-    return {
-      step,
-      error: `Trop de tentatives. Réessayez dans ${retryS} secondes.`,
-    };
+    return { step, error: tooManyAttempts(rl.resetAt) };
   }
 
   // --- Étape 1 : vérifier les identifiants, déterminer si la 2FA est requise.
   if (step === "credentials") {
     const res = await verifyPasswordStep(email, password);
+    if (res.status === "limited") {
+      return { step: "credentials", error: tooManyAttempts(res.resetAt) };
+    }
     if (res.status === "invalid") {
       return { step: "credentials", error: "Identifiants invalides." };
     }

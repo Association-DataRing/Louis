@@ -4,44 +4,53 @@ Procédures de rotation pour les secrets critiques de Louis.
 
 ## `ENCRYPTION_KEY`
 
-**Conséquence** : toutes les `provider_keys` et `connector_keys` chiffrées
-en DB deviennent illisibles.
+**Ne changez jamais cette clé à la main.** Elle protège les clés de providers,
+de connecteurs et de serveurs MCP, mais aussi la clé de chiffrement de **chaque
+document**. Remplacée sans la procédure ci-dessous, tous les documents chiffrés
+deviennent illisibles. Sans l'ancienne clé, la perte est définitive.
 
-**Quand rotater** :
-- Soupçon de compromission (leak du fichier `.env`, accès admin compromis)
+**Quand la changer** :
+- Soupçon de compromission (fuite du fichier `.env`, accès admin compromis)
 - Politique périodique (ex. tous les 24 mois)
-- Sortie d'un collaborateur ayant eu accès à la clé
+- Départ d'une personne ayant eu accès à la clé
 
 ### Procédure
 
-Louis v0.1 ne dispose pas d'un script de rotation automatique. Procédure
-manuelle :
+Le script re-chiffre tout en une seule transaction : il réussit en entier ou ne
+change rien. Les utilisateurs n'ont rien à ressaisir. Il est fourni avec l'image
+`migrate` ; si votre version ne l'a pas, mettez Louis à jour d'abord.
 
-1. **Avant** la rotation, **prévenir les utilisateurs** : ils devront
-   re-saisir leurs clés provider et identifiants connecteur après la
-   rotation.
-2. Faire un backup chiffré avec une `BACKUP_PASSPHRASE` ≠ `ENCRYPTION_KEY`
-   (cf. [`../admin/backups.md`](../admin/backups.md)).
-3. Générer la nouvelle clé : `openssl rand -base64 32`
-4. Mettre à jour `ENCRYPTION_KEY` dans le `.env` (ou votre gestionnaire de
-   secrets).
-5. Redémarrer Louis (`docker compose restart` ou `systemctl restart louis`).
-6. **Supprimer** toutes les entrées `provider_keys` et `connector_keys`
-   en DB (elles sont illisibles avec la nouvelle clé) :
-   ```sql
-   DELETE FROM provider_keys;
-   DELETE FROM connector_keys;
+1. Sauvegarder la base **et** noter l'ancienne clé (cf.
+   [`../admin/backups.md`](../admin/backups.md)).
+2. Arrêter l'application :
+   ```bash
+   docker compose -f docker-compose.prod.yml stop app
    ```
-7. Informer les utilisateurs qu'ils doivent re-saisir leurs clés via
-   **Settings → Providers** et **Settings → Connecteurs**.
+3. Générer la nouvelle clé et lancer la rotation :
+   ```bash
+   export NEW_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+   echo "$NEW_ENCRYPTION_KEY"   # à noter dans votre gestionnaire de secrets
+   docker compose -f docker-compose.prod.yml run --rm -e NEW_ENCRYPTION_KEY \
+     migrate npx tsx scripts/rotate-encryption-key.ts
+   ```
+4. **Seulement si le script annonce la réussite**, remplacer `ENCRYPTION_KEY`
+   dans le `.env`.
+5. Relancer : `docker compose -f docker-compose.prod.yml up -d`, puis ouvrir un
+   document pour vérifier.
+6. Garder l'ancienne clé tant que vous conservez des sauvegardes antérieures :
+   elles ne se lisent qu'avec elle.
 
-### Future amélioration v0.2
+Hors Docker : `ENCRYPTION_KEY=<actuelle> NEW_ENCRYPTION_KEY=<nouvelle> npx tsx
+scripts/rotate-encryption-key.ts`, application arrêtée.
 
-Script `npm run rotate-encryption-key` qui :
-1. Demande l'ancienne et la nouvelle clé
-2. Décrypte avec l'ancienne, re-chiffre avec la nouvelle, en transaction
-3. Met à jour `.env` automatiquement
-4. Zéro re-saisie côté users
+Si le script signale des éléments illisibles, vérifiez d'abord que
+`ENCRYPTION_KEY` est la bonne. L'option `--ignorer-illisibles` laisse ces
+éléments tels quels et traite les autres.
+
+**Vous avez déjà changé la clé sans ce script ?** Remettez l'ancienne dans le
+`.env` : les documents redeviennent lisibles. Suivez ensuite la procédure avec
+`--ignorer-illisibles` ; seules les clés saisies entre-temps seront à ressaisir,
+ainsi que les documents importés entre-temps à réimporter.
 
 ## `AUTH_SECRET`
 

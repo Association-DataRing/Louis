@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { documents, documentFolders, documentChunks } from "@/db/schema";
 import { deleteObject } from "@/lib/storage";
 import { recordAudit } from "@/lib/audit";
+import { log } from "@/lib/log";
 import { isStaleEmbedding } from "@/lib/rag/embed";
 import { reindexDocument, type ReindexResult } from "@/lib/rag/index-document";
 import { reindexUserMessages } from "@/lib/rag/message-search";
@@ -27,18 +28,55 @@ export async function deleteDocument(id: string): Promise<void> {
   if (!(await userCanAccessDocument(userId, id))) return;
 
   const [doc] = await db
-    .select({ storageKey: documents.storageKey, filename: documents.filename })
+    .select({
+      filename: documents.filename,
+      parentDocumentId: documents.parentDocumentId,
+    })
     .from(documents)
     .where(eq(documents.id, id))
     .limit(1);
 
   if (!doc) return;
 
-  await db.delete(documents).where(eq(documents.id, id));
+  // Toutes les versions partent, comme l'annonce la confirmation. Une version
+  // rangée hors du périmètre de l'utilisateur n'est pas à lui : on la garde,
+  // sauf si la racine est supprimée (la cascade l'emporte de toute façon).
+  const rootId = doc.parentDocumentId ?? id;
+  const family = await db
+    .select({
+      id: documents.id,
+      storageKey: documents.storageKey,
+      previewStorageKey: documents.previewStorageKey,
+    })
+    .from(documents)
+    .where(or(eq(documents.id, rootId), eq(documents.parentDocumentId, rootId)));
+  let removed = family;
+  if (!(await userCanAccessDocument(userId, rootId))) {
+    const allowed = await Promise.all(
+      family.map((d) => userCanAccessDocument(userId, d.id))
+    );
+    removed = family.filter((_, i) => allowed[i]);
+  }
 
-  await deleteObject(doc.storageKey).catch(() => {
-    // Object may already be gone — DB delete is the source of truth.
-  });
+  await db.delete(documents).where(
+    inArray(
+      documents.id,
+      removed.map((d) => d.id)
+    )
+  );
+
+  // La base fait foi : un fichier déjà absent ou un stockage en panne ne
+  // bloque pas la suppression, mais laisse une trace.
+  const keys = removed
+    .flatMap((d) => [d.storageKey, d.previewStorageKey])
+    .filter((k): k is string => k !== null);
+  for (const r of await Promise.allSettled(keys.map((k) => deleteObject(k)))) {
+    if (r.status === "rejected") {
+      log.warn("documents", "fichier non supprimé du stockage", {
+        error: r.reason instanceof Error ? r.reason.message : r.reason,
+      });
+    }
+  }
 
   await recordAudit({
     userId,

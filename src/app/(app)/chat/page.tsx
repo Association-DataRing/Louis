@@ -20,8 +20,8 @@ import {
   listSharedDocumentIds,
   resolveProjectAccess,
 } from "@/lib/projects/access";
-import { listEnabledModels } from "../settings/models/actions";
-import { getEnabledSkills } from "../settings/skills/actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
+import { getEnabledSkills } from "@/lib/skills/enabled";
 import type { ProviderType } from "@/lib/providers/catalog";
 import { ProviderQuickAdd } from "@/components/provider-quick-add";
 import { ChatShell } from "./chat-shell";

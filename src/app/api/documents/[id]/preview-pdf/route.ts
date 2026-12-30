@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { documents } from "@/db/schema";
-import { getObjectBytes } from "@/lib/storage";
+import { fetchDocumentBytes } from "@/lib/document-crypto";
 import { userCanAccessDocument } from "@/lib/projects/access";
 
 type Params = { id: string };
@@ -26,6 +26,8 @@ export async function GET(
     .select({
       filename: documents.filename,
       previewStorageKey: documents.previewStorageKey,
+      previewNonce: documents.previewNonce,
+      encDek: documents.encDek,
     })
     .from(documents)
     .where(eq(documents.id, id))
@@ -41,7 +43,11 @@ export async function GET(
 
   let bytes: Uint8Array;
   try {
-    bytes = await getObjectBytes(doc.previewStorageKey);
+    bytes = await fetchDocumentBytes({
+      storageKey: doc.previewStorageKey,
+      encDek: doc.encDek,
+      dekNonce: doc.previewNonce,
+    });
   } catch {
     return new Response("Storage error", { status: 500 });
   }

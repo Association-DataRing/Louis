@@ -44,12 +44,12 @@ Les seuls appels sortants sont vers :
 
 ### Que se passe-t-il si je perds `ENCRYPTION_KEY` ?
 
-Toutes les clés providers et identifiants connecteurs stockés en DB
-deviennent illisibles. Les utilisateurs devront les re-saisir.
+**Les documents chiffrés sont perdus définitivement**, ainsi que les clés de
+providers, de connecteurs et de serveurs MCP. Gardez une copie de cette clé hors
+du serveur.
 
-Les **autres données** (conversations, documents, audit log) restent
-lisibles — elles ne sont pas chiffrées en DB (mais le sont en backup via
-`BACKUP_PASSPHRASE`).
+Les conversations et le journal d'audit restent lisibles : ils ne sont pas
+chiffrés en base.
 
 Procédure de rotation détaillée :
 [`security/secret-rotation.md`](./security/secret-rotation.md).

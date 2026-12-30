@@ -440,9 +440,9 @@ echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
 ```
 
-> ⚠️ La rotation de `ENCRYPTION_KEY` invalide toutes les clés provider
-> stockées. À choisir une bonne fois, et à versionner dans votre
-> gestionnaire de secrets (Vault, AWS Secrets Manager, Scaleway KMS).
+> ⚠️ `ENCRYPTION_KEY` protège vos documents et vos clés. Perdue ou remplacée à la
+> main, les documents deviennent illisibles. Pour la changer :
+> [rotation des secrets](docs/security/secret-rotation.md).
 
 **2. Lancer l'infrastructure locale**
 

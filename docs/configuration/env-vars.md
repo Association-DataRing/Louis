@@ -46,7 +46,7 @@ Référence exhaustive. La source de vérité est [`../../.env.example`](../../.
 
 | Variable | Requis | Défaut | Description |
 |---|---|---|---|
-| `ENCRYPTION_KEY` | **oui** | — | Clé maîtresse AES-256-GCM pour les provider keys et credentials connecteurs. **Générer via `openssl rand -base64 32`**. Sa rotation invalide toutes les clés stockées. |
+| `ENCRYPTION_KEY` | **oui** | aucun | Clé maîtresse AES-256-GCM : clés de providers et de connecteurs, et clé de chaque document. **Générer via `openssl rand -base64 32`**. Ne jamais la remplacer à la main, cf. [`security/secret-rotation.md`](../security/secret-rotation.md) |
 
 ## Génération de documents
 
@@ -70,6 +70,7 @@ Toutes les limites s'appliquent **par utilisateur authentifié** sauf
 | `RATE_LIMIT_CHAT_PER_MINUTE` | `30` | Requêtes chat / minute / user |
 | `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads document / heure / user |
 | `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP |
+| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Essais de mot de passe par email, tous chemins confondus. Une connexion réussie en compte 2 |
 
 ## Providers IA et connecteurs juridiques
 

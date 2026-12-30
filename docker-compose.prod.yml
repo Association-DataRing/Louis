@@ -111,13 +111,22 @@ services:
     volumes:
       - louis-sandbox:/run/sandbox
 
-  # One-shot : applique le schéma (pgvector + drizzle-kit push) puis sort.
+  # One-shot : applique le schéma (pgvector + scripts/migrate-schema.ts) puis sort.
   # L'app ne démarre qu'après sa réussite (service_completed_successfully).
   migrate:
     image: ${LOUIS_IMAGE:-ghcr.io/association-dataring/louis}-migrate:${LOUIS_VERSION:-latest}
     restart: "no"
     environment:
       DATABASE_URL: postgresql://louis:${POSTGRES_PASSWORD}@postgres:5432/louis
+      LOUIS_ALLOW_DESTRUCTIVE_MIGRATION: ${LOUIS_ALLOW_DESTRUCTIVE_MIGRATION:-}
+      # Pour les scripts de maintenance (rotation de clé, chiffrement différé).
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: eu-west-3
+      S3_BUCKET: louis
+      S3_ACCESS_KEY_ID: louis
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_FORCE_PATH_STYLE: "true"
     depends_on:
       postgres:
         condition: service_healthy

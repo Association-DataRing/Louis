@@ -7,17 +7,18 @@
  * Chiffre les documents dont enc_dek IS NULL (= non encore chiffrés).
  * Remplace le blob S3 par le ciphertext XChaCha20, stocke les champs
  * enc_* en DB, et met extracted_text à null (le texte vit désormais dans
- * enc_extracted_text).
+ * enc_extracted_text). Chiffre ensuite les aperçus PDF restés en clair.
  */
 
 import "dotenv/config";
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { db } from "../src/db";
 import { documents } from "../src/db/schema";
-import { getObjectBytes, uploadObject } from "../src/lib/storage";
+import { deleteObject, getObjectBytes, uploadObject } from "../src/lib/storage";
 import {
   generateDek,
   encryptWithDek,
+  unwrapDek,
   wrapDek,
 } from "../src/lib/crypto-envelope";
 
@@ -48,6 +49,7 @@ async function run() {
 
     if (batch.length === 0) break;
 
+    const errBefore = totalErr;
     for (const doc of batch) {
       try {
         // Télécharger le blob en clair depuis S3
@@ -105,9 +107,8 @@ async function run() {
 
     // Pour DRY_RUN : avance l'offset (sinon le même batch revient toujours).
     // Pour le run réel : les docs mis à jour ne figurent plus dans la requête.
-    if (DRY_RUN) {
-      offset += batch.length;
-    }
+    // Ceux en erreur y restent : on les dépasse, sinon la boucle est infinie.
+    offset += DRY_RUN ? batch.length : totalErr - errBefore;
   }
 
   console.log(
@@ -115,7 +116,54 @@ async function run() {
   );
 }
 
-run().catch((err) => {
-  console.error("[backfill] fatal:", err);
-  process.exit(1);
-});
+/**
+ * Aperçus PDF en clair des documents déjà chiffrés. L'aperçu chiffré prend une
+ * nouvelle clé de stockage : une coupure en route laisse l'ancien utilisable.
+ */
+async function encryptPreviews() {
+  const docs = await db
+    .select({
+      id: documents.id,
+      encDek: documents.encDek,
+      previewStorageKey: documents.previewStorageKey,
+    })
+    .from(documents)
+    .where(
+      and(
+        isNotNull(documents.encDek),
+        isNotNull(documents.previewStorageKey),
+        isNull(documents.previewNonce)
+      )
+    );
+  console.log(`[backfill] ${docs.length} aperçu(s) en clair`);
+  if (DRY_RUN) return;
+
+  let errors = 0;
+  for (const doc of docs) {
+    const oldKey = doc.previewStorageKey!;
+    try {
+      const plain = Buffer.from(await getObjectBytes(oldKey));
+      const dek = unwrapDek(doc.encDek!);
+      const enc = await encryptWithDek(plain, dek).finally(() => dek.fill(0));
+      const newKey = `${oldKey}.enc`;
+      await uploadObject(newKey, enc.ciphertext, "application/pdf");
+      await db
+        .update(documents)
+        .set({ previewStorageKey: newKey, previewNonce: enc.nonce })
+        .where(eq(documents.id, doc.id));
+      await deleteObject(oldKey);
+    } catch (err) {
+      errors++;
+      console.error(`[backfill] erreur aperçu ${doc.id}:`, err);
+    }
+  }
+  console.log(`[backfill] aperçus : ${docs.length - errors} chiffrés, ${errors} erreurs`);
+}
+
+run()
+  .then(encryptPreviews)
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error("[backfill] fatal:", err);
+    process.exit(1);
+  });

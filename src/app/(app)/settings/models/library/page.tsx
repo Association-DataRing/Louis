@@ -6,7 +6,7 @@ import { getTranslations } from "next-intl/server";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { providerKeys } from "@/db/schema";
-import { getEnabledModelKeys } from "../actions";
+import { getEnabledModelKeys } from "@/lib/providers/enabled-models";
 import { LibraryBrowser } from "./library-browser";
 
 export default async function ModelLibraryPage() {

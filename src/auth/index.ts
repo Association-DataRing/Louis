@@ -39,9 +39,16 @@ const DUMMY_PASSWORD_HASH =
 export async function verifyPasswordStep(
   email: string,
   password: string
-): Promise<{ status: "invalid" } | { status: "ok"; needsTotp: boolean }> {
+): Promise<
+  | { status: "invalid" }
+  | { status: "limited"; resetAt: number }
+  | { status: "ok"; needsTotp: boolean }
+> {
   const parsed = loginSchema.safeParse({ email, password });
   if (!parsed.success) return { status: "invalid" };
+
+  const rl = await rateLimit("account", parsed.data.email.toLowerCase());
+  if (!rl.allowed) return { status: "limited", resetAt: rl.resetAt };
 
   const [user] = await db
     .select()
@@ -138,6 +145,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null;
 
         const { email, password } = parsed.data;
+
+        const accountRl = await rateLimit("account", email.toLowerCase());
+        if (!accountRl.allowed) return null;
 
         const [user] = await db
           .select()

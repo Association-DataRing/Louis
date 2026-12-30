@@ -9,7 +9,7 @@ import { users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { instanceIsFresh } from "@/lib/setup/status";
 import { requireUserId } from "@/lib/auth/permissions";
-import { listEnabledModels } from "../(app)/settings/models/actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 
 const adminSchema = z.object({
   name: z.string().trim().min(1).max(120),

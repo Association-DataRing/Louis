@@ -215,6 +215,7 @@ export async function moveConversationToProject(
   projectId: string | null
 ): Promise<void> {
   const userId = await requireUserId();
+  if (projectId && !(await resolveProjectAccess(userId, projectId))) return;
   await db
     .update(conversations)
     .set({ projectId, updatedAt: new Date() })

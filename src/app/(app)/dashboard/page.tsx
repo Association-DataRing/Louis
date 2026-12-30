@@ -25,7 +25,7 @@ import {
   formatTotals,
 } from "@/lib/providers/pricing";
 import { getUserMonthlyQuotaCents } from "@/lib/usage/quota";
-import { listEnabledModels } from "../settings/models/actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { listActiveConnectorTypes } from "@/lib/connectors/runtime";
 import { formatRelativeFr } from "@/lib/format/time";
 import { ModuleHelp } from "@/components/module-help";

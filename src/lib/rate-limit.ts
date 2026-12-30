@@ -26,7 +26,7 @@ export type RateLimitResult = {
   limit: number;
 };
 
-export type RateLimitBucket = "chat" | "upload" | "login" | "totp";
+export type RateLimitBucket = "chat" | "upload" | "login" | "account" | "totp";
 
 const BUCKET_CONFIG: Record<
   RateLimitBucket,
@@ -49,6 +49,15 @@ const BUCKET_CONFIG: Record<
     defaultMax: 10,
     windowSeconds: 900,
     label: "login/15min",
+  },
+  // Plafond PAR EMAIL, appliqué dans l'authentification elle-même : l'IP vient
+  // d'un en-tête falsifiable, et /api/auth/callback/credentials ne passe pas
+  // par le formulaire. Une connexion normale compte deux fois (deux étapes).
+  account: {
+    envVar: "RATE_LIMIT_ACCOUNT_PER_15MIN",
+    defaultMax: 20,
+    windowSeconds: 900,
+    label: "compte/15min",
   },
   // Plafond PAR COMPTE sur la vérification d'un second facteur (TOTP ou code
   // de secours), en complément du plafond login par IP. Bloque le brute-force

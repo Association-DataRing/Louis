@@ -7,7 +7,7 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { documents, providerKeys } from "@/db/schema";
 import type { ProviderType } from "@/lib/providers/catalog";
-import { listEnabledModels } from "../../settings/models/actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { NewReviewForm } from "./new-review-form";
 
 export default async function NewReviewPage() {

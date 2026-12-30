@@ -17,7 +17,7 @@ import {
   type ProviderType,
 } from "@/lib/providers/catalog";
 import { Button } from "@/components/ui/button";
-import { listEnabledModels } from "./actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { RemoveModelButton } from "./model-toggle";
 import { OrphansBanner } from "./orphans-banner";
 

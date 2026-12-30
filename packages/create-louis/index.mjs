@@ -669,24 +669,32 @@ function readEnvValue(envPath, key) {
   return line ? line.slice(key.length + 1) : "";
 }
 
+/**
+ * Valeur littérale pour un fichier d'environnement Docker. Sans guillemets,
+ * `Avocat$Paris2026!` devient `Avocat!` et ` #` coupe la fin du mot de passe.
+ */
+function envQuote(value) {
+  return '"' + String(value).replace(/[\\"$]/g, "\\$&") + '"';
+}
+
 function seedSetup(installDir, admin, provider) {
   const encryptionKey = readEnvValue(path.join(installDir, ".env"), "ENCRYPTION_KEY");
   const envLines = [
     "ENCRYPTION_KEY=" + encryptionKey,
-    "SEED_ADMIN_NAME=" + admin.name,
-    "SEED_ADMIN_EMAIL=" + admin.email,
-    "SEED_ADMIN_PASSWORD=" + admin.password,
+    "SEED_ADMIN_NAME=" + envQuote(admin.name),
+    "SEED_ADMIN_EMAIL=" + envQuote(admin.email),
+    "SEED_ADMIN_PASSWORD=" + envQuote(admin.password),
   ];
   if (provider) {
-    envLines.push("SEED_PROVIDER_TYPE=" + provider.type);
-    envLines.push("SEED_PROVIDER_LABEL=" + provider.label);
-    envLines.push("SEED_PROVIDER_API_KEY=" + provider.apiKey);
-    envLines.push("SEED_PROVIDER_BASE_URL=" + toContainerUrl(provider.baseUrl));
-    envLines.push("SEED_PROVIDER_TEST_STATUS=" + (provider.testStatus || "skipped"));
+    envLines.push("SEED_PROVIDER_TYPE=" + envQuote(provider.type));
+    envLines.push("SEED_PROVIDER_LABEL=" + envQuote(provider.label));
+    envLines.push("SEED_PROVIDER_API_KEY=" + envQuote(provider.apiKey));
+    envLines.push("SEED_PROVIDER_BASE_URL=" + envQuote(toContainerUrl(provider.baseUrl)));
+    envLines.push("SEED_PROVIDER_TEST_STATUS=" + envQuote((provider.testStatus || "skipped")));
     if (provider.model) {
-      envLines.push("SEED_MODEL_ID=" + provider.model.id);
-      envLines.push("SEED_MODEL_LABEL=" + provider.model.label);
-      envLines.push("SEED_MODEL_HINT=" + (provider.model.hint || ""));
+      envLines.push("SEED_MODEL_ID=" + envQuote(provider.model.id));
+      envLines.push("SEED_MODEL_LABEL=" + envQuote(provider.model.label));
+      envLines.push("SEED_MODEL_HINT=" + envQuote((provider.model.hint || "")));
     }
   }
   // Un saut de ligne dans une valeur ajouterait une variable au conteneur.

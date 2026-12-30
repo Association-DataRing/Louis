@@ -7,6 +7,28 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-30 : protection des données et des accès
+
+- **Rotation d'`ENCRYPTION_KEY`** : l'ancienne procédure rendait tous les
+  documents chiffrés illisibles. Un script re-chiffre maintenant tout sans perte.
+- **Mise à jour de la base** : refuse tout changement qui effacerait des données,
+  s'applique en une transaction et bloque le démarrage en cas d'échec. La
+  protection vaut à partir de cette version : revenir à une version antérieure
+  reste dangereux sans sauvegarde.
+- **Projets** : un collaborateur retiré n'accède plus à l'historique du projet
+  par une ancienne conversation.
+- **Connexion** : les essais de mot de passe sont limités par compte, y compris
+  hors du formulaire.
+- **Actions serveur** : trois fonctions internes acceptaient l'identifiant d'un
+  autre utilisateur depuis le navigateur. Elles n'y sont plus exposées.
+- **Suppression d'un document** : efface toutes ses versions, leurs fichiers et
+  leurs aperçus.
+- **Aperçus PDF** : chiffrés comme le document. Pour les anciens :
+  `docker compose -f docker-compose.prod.yml run --rm migrate npx tsx
+  scripts/encrypt-backfill.ts`.
+- **Installeur** : un mot de passe avec `$`, `#` ou une barre oblique inverse
+  n'est plus modifié.
+
 ### 2026-12-30 : recherche documentaire en local, sans clé Mistral
 
 - **Recherche** : avec un modèle d'embedding local et sans clé Mistral, les

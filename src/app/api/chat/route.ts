@@ -35,7 +35,7 @@ import {
   getUserMonthlyQuotaCents,
 } from "@/lib/usage/quota";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { getEnabledSkills } from "@/app/(app)/settings/skills/actions";
+import { getEnabledSkills } from "@/lib/skills/enabled";
 import {
   composeSkillsPrompt,
   detectRelevantSkills,
@@ -150,15 +150,15 @@ export async function POST(req: Request) {
     }
     // Autorisation : propriétaire de la conversation, ou collaborateur d'un
     // projet partagé auquel elle est rattachée (sinon cross-user injection).
-    if (conv.userId !== userId) {
-      const access = conv.projectId
-        ? await resolveProjectAccess(userId, conv.projectId)
-        : null;
-      if (!access) {
-        return new Response("Conversation not found", { status: 404 });
-      }
+    const access = conv.projectId
+      ? await resolveProjectAccess(userId, conv.projectId)
+      : null;
+    if (conv.userId !== userId && !access) {
+      return new Response("Conversation not found", { status: 404 });
     }
-    effectiveProjectId = conv.projectId;
+    // Un collaborateur retiré garde sa conversation, pas le contexte du projet
+    // (historique des autres membres, mémoire, documents).
+    effectiveProjectId = access ? conv.projectId : null;
   }
 
   // Résout la pipeline : soit celle pointée par pipelineId (et l'on vérifie
