@@ -44,6 +44,7 @@ import {
   toggleUserActive,
   transferUserSharedData,
   updateUserQuota,
+  type SharedSummary,
 } from "./actions";
 import type { UserRole } from "@/db/schema/users";
 
@@ -101,7 +102,7 @@ export function UserRow({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [transferNeeded, setTransferNeeded] = useState(false);
+  const [shared, setShared] = useState<SharedSummary | null>(null);
   const [heirId, setHeirId] = useState("");
   const [totpOpen, setTotpOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
@@ -168,9 +169,9 @@ export function UserRow({
   function handleDelete() {
     setDeleteError(null);
     startTransition(async () => {
-      if (transferNeeded) {
-        const result = await transferUserSharedData(entry.id, heirId);
-        if (result.ok) setTransferNeeded(false);
+      if (shared) {
+        const result = await transferUserSharedData(entry.id, heirId || null);
+        if (result.ok) setShared(null);
         else setDeleteError(result.error);
         return;
       }
@@ -180,7 +181,7 @@ export function UserRow({
         return;
       }
       setDeleteError(result.error);
-      setTransferNeeded(result.shared === true);
+      setShared(result.shared ?? null);
     });
   }
 
@@ -429,7 +430,10 @@ export function UserRow({
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
-              startTransition(() => toggleUserActive(entry.id));
+              startTransition(async () => {
+                const result = await toggleUserActive(entry.id);
+                if (!result.ok) showFeedback(result.error);
+              });
             }}
           >
             {entry.isActive ? (
@@ -449,7 +453,7 @@ export function UserRow({
             variant="destructive"
             onSelect={() => {
               setDeleteError(null);
-              setTransferNeeded(false);
+              setShared(null);
               setHeirId("");
               setDeleteOpen(true);
             }}
@@ -467,7 +471,7 @@ export function UserRow({
         title={t("deleteTitle")}
         description={
           <div className="space-y-3">
-            {!transferNeeded && (
+            {!shared && (
               <p>{t("deleteDescription", { email: entry.email })}</p>
             )}
             {deleteError && (
@@ -475,9 +479,20 @@ export function UserRow({
                 <AlertDescription>{deleteError}</AlertDescription>
               </Alert>
             )}
-            {transferNeeded && (
+            {shared && shared.returned.length > 0 && (
+              <ul className="list-disc space-y-1 pl-4">
+                {shared.returned.map((r) => (
+                  <li key={`${r.owner} ${r.project}`}>
+                    {t("transferReturned", r)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {shared && shared.projects.length > 0 && (
               <div className="space-y-2">
-                <Label htmlFor={`heir-${entry.id}`}>{t("transferLabel")}</Label>
+                <Label htmlFor={`heir-${entry.id}`}>
+                  {t("transferLabel", { projects: shared.projects.join(", ") })}
+                </Label>
                 <select
                   id={`heir-${entry.id}`}
                   value={heirId}
@@ -498,9 +513,9 @@ export function UserRow({
             )}
           </div>
         }
-        actionLabel={transferNeeded ? t("transferSubmit") : undefined}
-        pendingLabel={transferNeeded ? t("transferring") : undefined}
-        variant={transferNeeded ? "default" : "destructive"}
+        actionLabel={shared ? t("transferSubmit") : undefined}
+        pendingLabel={shared ? t("transferring") : undefined}
+        variant={shared ? "default" : "destructive"}
         pending={pending}
         onConfirm={handleDelete}
       />

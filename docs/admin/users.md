@@ -25,8 +25,9 @@ comptes admin.
 ### Changer le rôle
 
 - `member` → `admin` ou inversement
-- Au moins un compte admin actif est requis en permanence — la
-  désactivation/suppression du dernier admin est bloquée côté backend
+- Au moins un compte admin actif est requis en permanence : rétrograder,
+  désactiver ou supprimer le dernier est refusé, même si deux admins agissent
+  en même temps
 
 ### Réinitialiser le mot de passe ou la 2FA
 
@@ -45,13 +46,14 @@ données (conversations, documents et leurs fichiers, provider keys, tabular
 reviews, workflows). Une confirmation est demandée.
 
 La suppression est refusée tant que le compte possède des données dont d'autres
-se servent : projets partagés, documents rangés dans le projet d'un autre. Le
-message nomme ces projets et propose de les **transférer** à un autre
-utilisateur actif. Leurs documents et les conversations qui y sont rattachées
-suivent. Le reste n'est pas transféré.
+se servent. Le message nomme les projets concernés et propose un **transfert** :
 
-Seules des conversations du compte dans le projet d'un autre ne bloquent pas la
-suppression : elles sont alors perdues pour l'équipe.
+- **ses projets partagés**, leurs documents et les conversations du compte qui y
+  sont rattachées vont à l'utilisateur actif que vous choisissez ;
+- **ses documents et conversations dans le projet d'un autre** reviennent au
+  propriétaire de ce projet.
+
+Le reste n'est pas transféré et disparaît avec le compte.
 
 ## Journal d'audit
 

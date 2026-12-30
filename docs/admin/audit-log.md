@@ -15,9 +15,9 @@ Append-only. Visible sur **`/admin/audit`** (les 200 dernières entrées).
 | `user.role` | Changement de rôle | acteur, cible, nouveau rôle |
 | `user.password.reset` | Mot de passe réinitialisé par un admin | acteur, cible |
 | `user.totp.reset` | 2FA retirée par un admin | acteur, cible |
-| `user.transfer` | Données partagées d'un compte données à un autre | acteur, cible, destinataire, projets, nombre de documents |
+| `user.transfer` | Données partagées d'un compte données à un autre | acteur, cible, destinataire, projets donnés, projets d'autrui et leur propriétaire, nombre de documents et de conversations |
 | `project.member.add` / `project.member.remove` | Ajout / retrait d'un collaborateur | acteur, projet, email du collaborateur |
-| `project.admin.access` | Page d'un projet ou conversation du projet ouverte par un admin ni propriétaire ni membre | acteur, projet |
+| `project.admin.access` | Page d'un projet ou conversation du projet ouverte par un admin ni propriétaire ni membre. Une entrée par projet et par tranche de 5 minutes | acteur, projet |
 | `provider.add` | Ajout d'une clé provider | acteur, `type:label` |
 | `provider.delete` | Suppression d'une clé provider | acteur, `type:label` |
 | `provider.toggle` | Activation / désactivation | acteur, `type:label`, nouvel état |

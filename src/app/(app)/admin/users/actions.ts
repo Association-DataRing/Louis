@@ -3,7 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@/db";
@@ -13,7 +13,9 @@ import { recordAudit } from "@/lib/audit";
 import { deleteDocumentFiles } from "@/lib/document-files";
 import {
   getSharedHoldings,
+  keepOthersVersions,
   transferSharedHoldings,
+  type SharedHoldings,
 } from "@/lib/projects/ownership";
 
 const createSchema = z.object({
@@ -24,6 +26,8 @@ const createSchema = z.object({
 });
 
 export type ActionResult = BaseActionResult;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function createUser(
   _prev: ActionResult | null,
@@ -69,38 +73,94 @@ export async function createUser(
   return { ok: true };
 }
 
-export async function toggleUserActive(id: string): Promise<void> {
+/**
+ * Applique `change` sauf s'il retire le dernier administrateur actif, sans quoi
+ * plus personne n'administre l'instance. Les lignes des administrateurs sont
+ * verrouillées : deux admins qui se retirent l'un l'autre passent à la suite, et
+ * le second est refusé s'il ne reste que lui.
+ */
+async function unlessLastAdmin(
+  id: string,
+  change: (tx: Tx) => Promise<unknown>
+): Promise<ActionResult> {
+  return db.transaction(async (tx) => {
+    const admins = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.role, "admin"), eq(users.isActive, true)))
+      .orderBy(users.id)
+      .for("update");
+    if (admins.length === 1 && admins[0].id === id) {
+      return {
+        ok: false,
+        error: "Au moins un administrateur actif doit rester.",
+      };
+    }
+    await change(tx);
+    return { ok: true };
+  });
+}
+
+export async function toggleUserActive(id: string): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
   // Prevent admin from deactivating themselves to avoid locking out their own session.
-  if (id === adminId) return;
+  if (id === adminId) {
+    return { ok: false, error: "Vous ne pouvez pas désactiver votre compte." };
+  }
 
   const [current] = await db
     .select({ isActive: users.isActive, email: users.email })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
-  if (!current) return;
+  if (!current) return { ok: false, error: "Utilisateur introuvable." };
 
-  await db
-    .update(users)
-    .set({ isActive: !current.isActive })
-    .where(eq(users.id, id));
+  const result = await unlessLastAdmin(id, (tx) =>
+    tx
+      .update(users)
+      .set({ isActive: !current.isActive })
+      .where(eq(users.id, id))
+  );
+  if (!result.ok) return result;
   await recordAudit({
     userId: adminId,
     action: current.isActive ? "user.disable" : "user.enable",
     target: current.email,
   });
   revalidatePath("/admin/users");
+  return { ok: true };
+}
+
+/** Ce que le transfert déplacerait, nommé pour l'administrateur. */
+export type SharedSummary = {
+  /** Projets partagés du compte : à donner à l'utilisateur choisi. */
+  projects: string[];
+  /** Pièces et conversations rangées chez un autre : elles lui reviennent. */
+  returned: { project: string; owner: string }[];
+};
+
+async function describeHoldings(held: SharedHoldings): Promise<SharedSummary> {
+  const owners = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(inArray(users.id, held.returned.map((r) => r.ownerId)));
+  return {
+    projects: held.projects.map((p) => p.name),
+    returned: held.returned.map((r) => ({
+      project: r.name,
+      owner: owners.find((o) => o.id === r.ownerId)?.email ?? r.ownerId,
+    })),
+  };
 }
 
 /**
  * Supprime un compte et ses fichiers. Refusé tant qu'il possède des données
- * partagées : la cascade les effacerait pour toute l'équipe. `shared` signale ce
- * cas, qui se règle par un transfert (cf. transferUserSharedData).
+ * partagées : la cascade les effacerait pour toute l'équipe. `shared` décrit
+ * alors le transfert à faire d'abord (cf. transferUserSharedData).
  */
 export async function deleteUser(
   id: string
-): Promise<{ ok: true } | { ok: false; error: string; shared?: true }> {
+): Promise<{ ok: true } | { ok: false; error: string; shared?: SharedSummary }> {
   const { userId: adminId } = await requireAdmin();
   if (id === adminId) {
     return { ok: false, error: "Vous ne pouvez pas supprimer votre compte." };
@@ -113,22 +173,28 @@ export async function deleteUser(
   if (!target) return { ok: false, error: "Utilisateur introuvable." };
 
   const held = await getSharedHoldings(id);
-  if (held.projectIds.length > 0 || held.documentIds.length > 0) {
+  if (held.projects.length > 0 || held.returned.length > 0) {
+    const names = [...held.projects, ...held.returned].map((p) => `« ${p.name} »`);
     return {
       ok: false,
-      shared: true,
-      error: `Suppression refusée : d'autres utilisateurs perdraient des données de ce compte (${held.names.map((n) => `« ${n} »`).join(", ") || "documents partagés"}). Transférez-les d'abord.`,
+      shared: await describeHoldings(held),
+      error: `Suppression refusée : d'autres utilisateurs perdraient des données de ce compte (${names.join(", ")}). Transférez-les d'abord.`,
     };
   }
 
-  const files = await db
-    .select({
-      storageKey: documents.storageKey,
-      previewStorageKey: documents.previewStorageKey,
-    })
-    .from(documents)
-    .where(eq(documents.userId, id));
-  await db.delete(users).where(eq(users.id, id));
+  let files: { storageKey: string; previewStorageKey: string | null }[] = [];
+  const result = await unlessLastAdmin(id, async (tx) => {
+    await keepOthersVersions(tx, id);
+    files = await tx
+      .select({
+        storageKey: documents.storageKey,
+        previewStorageKey: documents.previewStorageKey,
+      })
+      .from(documents)
+      .where(eq(documents.userId, id));
+    await tx.delete(users).where(eq(users.id, id));
+  });
+  if (!result.ok) return result;
   await deleteDocumentFiles(files);
   await recordAudit({
     userId: adminId,
@@ -139,39 +205,54 @@ export async function deleteUser(
   return { ok: true };
 }
 
-/** Donne à un autre utilisateur actif les données partagées d'un compte. */
+/**
+ * Transfère les données partagées d'un compte : ses projets partagés à
+ * `heirId`, et ce qu'il a rangé dans le projet d'un autre au propriétaire de ce
+ * projet. Sans projet partagé, `heirId` n'est pas utilisé.
+ */
 export async function transferUserSharedData(
   id: string,
-  toUserId: string
+  heirId: string | null
 ): Promise<ActionResult> {
   const { userId: adminId } = await requireAdmin();
-  const invalid = {
-    ok: false as const,
-    error: "Choisissez un autre utilisateur actif.",
-  };
-  if (!z.uuid().safeParse(toUserId).success) return invalid;
-  const rows = await db
-    .select({ id: users.id, email: users.email, isActive: users.isActive })
+  const [from] = await db
+    .select({ email: users.email })
     .from(users)
-    .where(inArray(users.id, [id, toUserId]));
-  const from = rows.find((u) => u.id === id);
-  const to = rows.find((u) => u.id === toUserId);
-  if (!from || !to?.isActive || from === to) return invalid;
+    .where(eq(users.id, id))
+    .limit(1);
+  if (!from) return { ok: false, error: "Utilisateur introuvable." };
 
-  const held = await transferSharedHoldings(id, toUserId);
+  const held = await getSharedHoldings(id);
+  let heir: { id: string; email: string } | undefined;
+  if (held.projects.length > 0) {
+    if (heirId !== id && z.uuid().safeParse(heirId).success) {
+      [heir] = await db
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(and(eq(users.id, heirId!), eq(users.isActive, true)))
+        .limit(1);
+    }
+    if (!heir) {
+      return { ok: false, error: "Choisissez un autre utilisateur actif." };
+    }
+  }
+
+  await transferSharedHoldings(held, heir?.id ?? null);
   await recordAudit({
     userId: adminId,
     action: "user.transfer",
     target: from.email,
     meta: {
-      to: to.email,
-      projects: held.names,
-      documents: held.documentIds.length,
+      to: heir?.email ?? null,
+      ...(await describeHoldings(held)),
+      documents: held.documents.length,
+      conversations: held.conversations.length,
     },
   });
   revalidatePath("/admin/users");
   revalidatePath("/projects");
   revalidatePath("/documents");
+  revalidatePath("/chat");
   return { ok: true };
 }
 
@@ -197,39 +278,17 @@ export async function setUserRole(
   }
 
   const [target] = await db
-    .select({
-      email: users.email,
-      role: users.role,
-      isActive: users.isActive,
-    })
+    .select({ email: users.email, role: users.role })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
   if (!target) return { ok: false, error: "Utilisateur introuvable." };
   if (target.role === role) return { ok: true };
 
-  // Si on rétrograde un admin → vérifier qu'il reste au moins un autre
-  // admin actif. Sinon le cabinet serait orphelin.
-  if (role === "member" && target.role === "admin") {
-    const otherAdmins = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(users)
-      .where(
-        and(
-          eq(users.role, "admin"),
-          eq(users.isActive, true),
-          ne(users.id, id)
-        )
-      );
-    if ((otherAdmins[0]?.n ?? 0) === 0) {
-      return {
-        ok: false,
-        error: "Au moins un administrateur actif doit rester.",
-      };
-    }
-  }
-
-  await db.update(users).set({ role }).where(eq(users.id, id));
+  const result = await unlessLastAdmin(id, (tx) =>
+    tx.update(users).set({ role }).where(eq(users.id, id))
+  );
+  if (!result.ok) return result;
   await recordAudit({
     userId: adminId,
     action: role === "admin" ? "user.role.promote" : "user.role.demote",

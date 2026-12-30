@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { documents, documentFolders } from "@/db/schema";
@@ -97,10 +97,13 @@ export async function POST(req: Request) {
         max: sql<number>`COALESCE(MAX(${documents.version}), 0)::int`,
       })
       .from(documents)
-      .where(eq(documents.parentDocumentId, parentDocumentId));
-    nextVersion = (max ?? 0) + 1;
-    // The root document itself was at version 1, ensure new revisions go higher.
-    if (parentDocumentId === parent.id && nextVersion < 2) nextVersion = 2;
+      .where(
+        or(
+          eq(documents.id, parentDocumentId),
+          eq(documents.parentDocumentId, parentDocumentId)
+        )
+      );
+    nextVersion = max + 1;
   }
 
   // Folder assignment (only on fresh uploads — versions inherit their
