@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { submitForm } from "@/lib/submit-form";
 import { deleteProject, updateProject } from "../actions";
 
 type Props = {
@@ -96,7 +97,7 @@ export function ProjectActions({ id, name, description }: Props) {
             </DialogTitle>
             <DialogDescription>{t("editDescription")}</DialogDescription>
           </DialogHeader>
-          <form action={handleEdit} className="space-y-4">
+          <form onSubmit={submitForm(handleEdit)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="edit-name">{t("nameLabel")}</Label>
               <Input

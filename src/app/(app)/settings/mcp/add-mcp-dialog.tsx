@@ -23,6 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import { createMcpServer } from "./actions";
 
 export function AddMcpDialog() {
@@ -57,7 +58,7 @@ export function AddMcpDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <form action={handleSubmit} className="space-y-4">
+        <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="label">{t("addDialog.labelField")}</Label>
             <Input

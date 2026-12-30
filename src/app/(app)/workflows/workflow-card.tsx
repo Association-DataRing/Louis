@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { submitForm } from "@/lib/submit-form";
 import type { Workflow } from "@/db/schema";
 import { deleteWorkflow, updateWorkflow } from "./actions";
 
@@ -111,7 +112,7 @@ export function WorkflowCard({ workflow }: { workflow: Workflow }) {
               {t("card.editDescription")}
             </DialogDescription>
           </DialogHeader>
-          <form action={handleEdit} className="space-y-4">
+          <form onSubmit={submitForm(handleEdit)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor={`name-${workflow.id}`}>{t("card.nameLabel")}</Label>
               <Input

@@ -23,6 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import { createUser } from "./actions";
 
 export function AddUserDialog() {
@@ -57,7 +58,7 @@ export function AddUserDialog() {
           <DialogDescription>{t("addUserDescription")}</DialogDescription>
         </DialogHeader>
 
-        <form action={handleSubmit} className="space-y-4">
+        <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">{t("emailLabel")}</Label>
             <Input

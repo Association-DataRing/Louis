@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import { updateName } from "./actions";
 
 export function NameForm({ initialName }: { initialName: string }) {
@@ -26,7 +27,7 @@ export function NameForm({ initialName }: { initialName: string }) {
   }
 
   return (
-    <form action={onSubmit} className="space-y-4">
+    <form onSubmit={submitForm(onSubmit)} className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="name">{t("nameForm.label")}</Label>
         <Input

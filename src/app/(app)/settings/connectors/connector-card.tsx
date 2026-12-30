@@ -44,6 +44,7 @@ import {
   CutoutCorner,
   cutoutCardSurfaceClassName,
 } from "@/components/ui/cutout-card";
+import { submitForm } from "@/lib/submit-form";
 import {
   CATEGORY_LABEL,
   CONNECTOR_CATALOG,
@@ -337,7 +338,7 @@ export function ConnectorCard({ type, keys }: Props) {
             </DialogDescription>
           </DialogHeader>
 
-          <form action={handleSubmit} className="space-y-4">
+          <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
             {dialogMode === "create" ? (
               <input type="hidden" name="type" value={meta.type} />
             ) : (

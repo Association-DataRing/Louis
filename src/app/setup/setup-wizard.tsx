@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ProviderKeyForm } from "@/components/provider-key-form";
+import { submitForm } from "@/lib/submit-form";
 import { cn } from "@/lib/utils";
 import { activateDefaultModels, createFirstAdmin } from "./actions";
 
@@ -170,7 +171,7 @@ function AccountStep({ onDone }: { onDone: () => void }) {
         {t("account.intro")}
       </p>
 
-      <form action={handleSubmit} className="mt-8 space-y-4">
+      <form onSubmit={submitForm(handleSubmit)} className="mt-8 space-y-4">
         <div className="space-y-2">
           <Label htmlFor="setup-name">{t("account.name")}</Label>
           <Input

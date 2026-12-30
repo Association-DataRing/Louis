@@ -47,6 +47,7 @@ import {
   CutoutCorner,
   cutoutCardSurfaceClassName,
 } from "@/components/ui/cutout-card";
+import { submitForm } from "@/lib/submit-form";
 import {
   PROVIDER_CATALOG,
   SOVEREIGNTY_LABEL,
@@ -313,7 +314,7 @@ export function ProviderCard({ type, keys }: Props) {
             </DialogDescription>
           </DialogHeader>
 
-          <form action={handleSubmit} className="space-y-4">
+          <form onSubmit={submitForm(handleSubmit)} className="space-y-4">
             {dialogMode === "create" ? (
               <input type="hidden" name="type" value={meta.type} />
             ) : (

@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { submitForm } from "@/lib/submit-form";
 import {
   deleteUser,
   resetUserPassword,
@@ -544,7 +545,7 @@ export function UserRow({
               })}
             </DialogDescription>
           </DialogHeader>
-          <form action={handleResetPassword} className="space-y-4">
+          <form onSubmit={submitForm(handleResetPassword)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor={`reset-pwd-${entry.id}`}>
                 {t("resetPasswordLabel")}

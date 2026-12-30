@@ -5,7 +5,6 @@ import {
   sealTotpSecret,
   totpCode,
   matchTotp,
-  verifyTotp,
   otpauthUri,
   generateBackupCodes,
 } from "./totp";
@@ -23,7 +22,7 @@ describe("totp", () => {
     const at = 1_700_000_000_000;
     const code = totpCode(s, at);
     expect(code).toMatch(/^\d{6}$/);
-    expect(verifyTotp(s, code, at)).toBe(true);
+    expect(matchTotp(s, code, at)).not.toBeNull();
   });
 
   it("tolère ±1 pas (fenêtre)", () => {
@@ -31,17 +30,17 @@ describe("totp", () => {
     const at = 1_700_000_000_000;
     const prev = totpCode(s, at - 30_000);
     const next = totpCode(s, at + 30_000);
-    expect(verifyTotp(s, prev, at)).toBe(true);
-    expect(verifyTotp(s, next, at)).toBe(true);
+    expect(matchTotp(s, prev, at)).not.toBeNull();
+    expect(matchTotp(s, next, at)).not.toBeNull();
   });
 
   it("rejette hors fenêtre, code faux et format invalide", () => {
     const s = generateTotpSecret();
     const at = 1_700_000_000_000;
-    expect(verifyTotp(s, totpCode(s, at - 120_000), at)).toBe(false);
-    expect(verifyTotp(s, "000000", at)).toBe(false);
-    expect(verifyTotp(s, "abc", at)).toBe(false);
-    expect(verifyTotp(s, "1234567", at)).toBe(false);
+    expect(matchTotp(s, totpCode(s, at - 120_000), at)).toBeNull();
+    expect(matchTotp(s, "000000", at)).toBeNull();
+    expect(matchTotp(s, "abc", at)).toBeNull();
+    expect(matchTotp(s, "1234567", at)).toBeNull();
   });
 
   it("rend le pas du code, pour refuser de l'accepter deux fois", () => {
@@ -59,7 +58,7 @@ describe("totp", () => {
     // À t=59s, le HOTP counter=1 ; on vérifie juste la stabilité/format.
     const code = totpCode(secret, 59_000);
     expect(code).toMatch(/^\d{6}$/);
-    expect(verifyTotp(secret, code, 59_000)).toBe(true);
+    expect(matchTotp(secret, code, 59_000)).not.toBeNull();
   });
 
   it("otpauthUri contient le secret et l'issuer", () => {

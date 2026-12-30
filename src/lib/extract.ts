@@ -101,17 +101,31 @@ const MAX_DOCX_INFLATED = 300 * 1024 * 1024;
  * tomber le serveur de tout le cabinet. À refuser à l'envoi, car l'aperçu et
  * l'éditeur décompressent aussi le fichier.
  */
-// ponytail: taille déclarée par l'archive ; un en-tête menteur passe encore.
-export async function isDocxBomb(buffer: Buffer): Promise<boolean> {
+export async function isDocxBomb(
+  buffer: Buffer,
+  maxInflated = MAX_DOCX_INFLATED
+): Promise<boolean> {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(buffer).catch(() => null);
   if (!zip) return false; // pas un zip : l'extraction le signalera
-  type Entry = { _data?: { uncompressedSize?: number } };
-  const inflated = Object.values(zip.files).reduce(
-    (n, f) => n + ((f as unknown as Entry)._data?.uncompressedSize ?? 0),
-    0
-  );
-  return inflated > MAX_DOCX_INFLATED;
+  let inflated = 0;
+  for (const file of Object.values(zip.files)) {
+    // Octets réellement décompressés : la taille déclarée peut mentir.
+    const tooBig = await new Promise<boolean>((resolve) => {
+      const stream = file.nodeStream();
+      stream
+        .on("data", (chunk: Buffer) => {
+          inflated += chunk.length;
+          if (inflated <= maxInflated) return;
+          stream.pause();
+          resolve(true);
+        })
+        .on("end", () => resolve(false))
+        .on("error", () => resolve(false)); // archive abîmée : idem
+    });
+    if (tooBig) return true;
+  }
+  return false;
 }
 
 async function extractDocx(buffer: Buffer): Promise<string> {

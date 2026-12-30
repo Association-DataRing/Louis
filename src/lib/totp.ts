@@ -85,19 +85,10 @@ export function totpCode(secret: string, atMs: number = Date.now()): string {
 }
 
 /**
- * Vérifie un token sur une fenêtre ±`window` pas (défaut 1 → tolère le pas
- * précédent/suivant, soit ±30 s). Comparaison en temps constant.
+ * Vérifie un token sur une fenêtre ±`window` pas (défaut 1 : tolère le pas
+ * précédent et le suivant, soit ±30 s) et rend le pas du code, à comparer au
+ * dernier accepté pour refuser un rejeu. Null si invalide. Temps constant.
  */
-export function verifyTotp(
-  secret: string,
-  token: string,
-  atMs: number = Date.now(),
-  window = 1
-): boolean {
-  return matchTotp(secret, token, atMs, window) !== null;
-}
-
-/** Comme verifyTotp, mais rend le pas de temps du code, pour refuser un rejeu. */
 export function matchTotp(
   secret: string,
   token: string,

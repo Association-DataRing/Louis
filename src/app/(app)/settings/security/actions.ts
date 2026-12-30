@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { auth } from "@/auth";
 import { db } from "@/db";
@@ -10,10 +10,10 @@ import { recordAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import {
   generateTotpSecret,
+  matchTotp,
   openTotpSecret,
   otpauthUri,
   sealTotpSecret,
-  verifyTotp,
   generateBackupCodes,
 } from "@/lib/totp";
 
@@ -71,7 +71,8 @@ export async function confirmTotpEnrollment(
   if (!secret) {
     return { ok: false, error: "Aucun enrôlement en cours. Recommencez." };
   }
-  if (!verifyTotp(secret, code)) {
+  const step = matchTotp(secret, code);
+  if (step === null) {
     return {
       ok: false,
       error: "Code invalide. Vérifiez l'heure de votre téléphone et réessayez.",
@@ -85,6 +86,8 @@ export async function confirmTotpEnrollment(
       totpSecret: sealTotpSecret(secret),
       totpSecretPending: null,
       totpEnabled: true,
+      // Ce code ne doit plus servir, ni à se connecter ni à désactiver.
+      totpLastStep: step,
       backupCodes: hashed,
     })
     .where(and(eq(users.id, user.id), eq(users.totpEnabled, false)))
@@ -129,7 +132,30 @@ export async function disableTotp(code: string): Promise<DisableResult> {
     return { ok: false, error: "La 2FA n'est pas active." };
   }
   const secret = openTotpSecret(row.secret);
-  if (!secret || !verifyTotp(secret, code)) {
+  const step = secret ? matchTotp(secret, code) : null;
+  // Même règle qu'à la connexion : un code déjà utilisé est refusé.
+  const [disabled] =
+    step === null
+      ? []
+      : await db
+          .update(users)
+          .set({
+            totpEnabled: false,
+            totpSecret: null,
+            totpSecretPending: null,
+            backupCodes: null,
+            // Désactiver la 2FA invalide aussi les sessions existantes (cf. jwt).
+            tokenVersion: sql`${users.tokenVersion} + 1`,
+          })
+          .where(
+            and(
+              eq(users.id, user.id),
+              eq(users.totpSecret, row.secret),
+              or(isNull(users.totpLastStep), lt(users.totpLastStep, step))
+            )
+          )
+          .returning({ id: users.id });
+  if (!disabled) {
     await recordAudit({
       userId: user.id,
       action: "auth.totp.failed",
@@ -138,20 +164,10 @@ export async function disableTotp(code: string): Promise<DisableResult> {
     });
     return {
       ok: false,
-      error: "Code invalide. Saisissez un code de votre application.",
+      error:
+        "Code invalide ou déjà utilisé. Saisissez le prochain code de votre application.",
     };
   }
-  await db
-    .update(users)
-    .set({
-      totpEnabled: false,
-      totpSecret: null,
-      totpSecretPending: null,
-      backupCodes: null,
-      // Désactiver la 2FA invalide aussi les sessions existantes (cf. jwt).
-      tokenVersion: sql`${users.tokenVersion} + 1`,
-    })
-    .where(eq(users.id, user.id));
   await recordAudit({
     userId: user.id,
     action: "auth.totp.disabled",

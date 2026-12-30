@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import type { CabinetSettings } from "@/db/schema";
 import { updateCabinetSettings, type ActionResult } from "./actions";
 
@@ -23,7 +24,9 @@ export function CabinetForm({
   );
 
   return (
-    <form action={formAction} className="space-y-8">
+    <form
+      onSubmit={submitForm((fd) => startTransition(() => formAction(fd)))}
+      className="space-y-8">
       <section className="space-y-2">
         <Label htmlFor="name">{t("nameLabel")}</Label>
         <Input
