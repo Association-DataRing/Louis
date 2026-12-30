@@ -65,6 +65,10 @@ describe("assertSafeUrl: mode strict (multi-tenant)", () => {
       "HOST.docker.internal.",
       "minio:9000",
       "redis:6379",
+      "minio.louis_default:9000",
+      "nas.home.arpa",
+      "srv.corp",
+      "100.64.0.1",
       "ollama.lan",
       "nas.local",
       "[::1]",
@@ -75,5 +79,7 @@ describe("assertSafeUrl: mode strict (multi-tenant)", () => {
     }
     // Un endpoint public reste autorisé.
     expect(assertSafeUrl("https://api.openai.com/v1").protocol).toBe("https:");
+    expect(assertSafeUrl("https://mon_api.exemple.fr/").protocol).toBe("https:");
+    expect(assertSafeUrl("http://100.128.0.1/").protocol).toBe("http:");
   });
 });

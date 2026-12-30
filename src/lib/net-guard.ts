@@ -63,13 +63,14 @@ function isLinkLocalV6(host: string): boolean {
   return /^fe[89ab][0-9a-f]:/i.test(host);
 }
 
-/** RFC1918 + loopback IPv4. */
+/** RFC1918, loopback et 100.64.0.0/10 (CGNAT, Tailscale). */
 function isPrivateV4(host: string): boolean {
   return (
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    /^127\./.test(host)
+    /^127\./.test(host) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
   );
 }
 
@@ -92,7 +93,13 @@ export function isLocalUrl(raw: string): boolean {
   if (host.includes(":")) return host === "::1" || isUlaV6(host);
   // IPv4 complète exigée : « 10.exemple.com » est un nom public.
   if (/^\d+(\.\d+){3}$/.test(host)) return isPrivateV4(host);
-  return !host.includes(".") || /\.(localhost|local|lan|internal)$/.test(host);
+  // « _ » : réseau Docker (minio.louis_default), impossible dans un TLD public.
+  return (
+    !host.includes(".") ||
+    /\.(localhost|local|lan|internal|home|corp|intranet|home\.arpa|[^.]*_[^.]*)$/.test(
+      host
+    )
+  );
 }
 
 function isStrict(): boolean {
