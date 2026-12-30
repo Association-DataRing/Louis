@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getLocale, getTranslations } from "next-intl/server";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
 import { agentRuns, conversations, messages } from "@/db/schema";
@@ -58,6 +60,13 @@ export async function togglePinConversation(id: string): Promise<void> {
 
 const editContentSchema = z.string().trim().min(1).max(10_000);
 
+/** Codes traduits côté client (`chat.actionErrors`). */
+type ActionError =
+  | "invalidContent"
+  | "conversationNotFound"
+  | "messageNotFound"
+  | "notEditable";
+
 /**
  * Édite le contenu d'un message utilisateur ET supprime tous les messages
  * postérieurs dans la même conversation. Sert au pattern « edit & retry »
@@ -71,11 +80,13 @@ export async function editUserMessageAndTrim(
   conversationId: string,
   messageId: string,
   newContent: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: ActionError }> {
   const userId = await requireUserId();
   const parsed = editContentSchema.safeParse(newContent);
-  if (!parsed.success) {
-    return { ok: false, error: "Contenu invalide (1–10 000 caractères)." };
+  if (!parsed.success) return { ok: false, error: "invalidContent" };
+  // Un id de l'AI SDK (message jamais enregistré) ferait lever Postgres.
+  if (!z.uuid().safeParse(messageId).success) {
+    return { ok: false, error: "messageNotFound" };
   }
 
   const [conv] = await db
@@ -88,7 +99,7 @@ export async function editUserMessageAndTrim(
       )
     )
     .limit(1);
-  if (!conv) return { ok: false, error: "Conversation introuvable." };
+  if (!conv) return { ok: false, error: "conversationNotFound" };
 
   const [target] = await db
     .select({
@@ -101,10 +112,10 @@ export async function editUserMessageAndTrim(
     .where(eq(messages.id, messageId))
     .limit(1);
   if (!target || target.conversationId !== conversationId) {
-    return { ok: false, error: "Message introuvable." };
+    return { ok: false, error: "messageNotFound" };
   }
   if (target.role !== "user") {
-    return { ok: false, error: "Seuls les messages utilisateur sont éditables." };
+    return { ok: false, error: "notEditable" };
   }
 
   // Transaction : élagage + édition doivent être atomiques. Sans ça, un crash
@@ -169,7 +180,7 @@ export async function editUserMessageAndTrim(
 export async function forkConversation(
   sourceId: string,
   options?: { upToMessageId?: string; upToCount?: number }
-): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; id: string } | { ok: false; error: ActionError }> {
   const userId = await requireUserId();
 
   const [source] = await db
@@ -178,13 +189,14 @@ export async function forkConversation(
       projectId: conversations.projectId,
       providerKeyId: conversations.providerKeyId,
       modelId: conversations.modelId,
+      pipelineId: conversations.pipelineId,
     })
     .from(conversations)
     .where(
       and(eq(conversations.id, sourceId), eq(conversations.userId, userId))
     )
     .limit(1);
-  if (!source) return { ok: false, error: "Conversation introuvable." };
+  if (!source) return { ok: false, error: "conversationNotFound" };
 
   const all = await db
     .select({
@@ -221,6 +233,7 @@ export async function forkConversation(
         projectId: source.projectId,
         providerKeyId: source.providerKeyId,
         modelId: source.modelId,
+        pipelineId: source.pipelineId,
         title,
       })
       .returning({ id: conversations.id });
@@ -400,7 +413,9 @@ export async function exportConversationMarkdown(
     .where(eq(messages.conversationId, id))
     .orderBy(asc(messages.createdAt));
 
-  const dateStr = new Date(conv.createdAt).toLocaleDateString("fr-FR", {
+  const t = await getTranslations("print");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
+  const dateStr = new Date(conv.createdAt).toLocaleDateString(formatLocale, {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -409,13 +424,13 @@ export async function exportConversationMarkdown(
   const lines: string[] = [
     `# ${conv.title}`,
     "",
-    `_Conversation Louis · créée le ${dateStr}_`,
+    `_Louis · ${t("createdOn", { date: dateStr })}_`,
     "",
     "---",
     "",
   ];
   for (const r of rows) {
-    const label = r.role === "user" ? "**Vous**" : "**Louis**";
+    const label = `**${t(r.role === "user" ? "roles.you" : "roles.assistant")}**`;
     lines.push(`### ${label}`);
     lines.push("");
     lines.push(r.content);

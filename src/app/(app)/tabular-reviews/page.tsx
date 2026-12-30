@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { desc, eq, sql } from "drizzle-orm";
 import { IconArrowUpRight, IconPlus } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { Button } from "@/components/ui/button";
 import { auth } from "@/auth";
 import { db } from "@/db";
@@ -13,6 +14,7 @@ export default async function TabularReviewsPage() {
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
   const t = await getTranslations("tabularReviews");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
 
   const list = await db
     .select({
@@ -72,7 +74,7 @@ export default async function TabularReviewsPage() {
                   {t("list.docsCount", { count: r.rowsCount })}
                 </span>
                 <span className="text-xs text-muted-foreground tabular-nums sm:w-20 sm:text-right inline-flex items-center gap-1 justify-end">
-                  {new Date(r.updatedAt).toLocaleDateString("fr-FR")}
+                  {new Date(r.updatedAt).toLocaleDateString(formatLocale)}
                   <IconArrowUpRight className="size-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
                 </span>
               </Link>

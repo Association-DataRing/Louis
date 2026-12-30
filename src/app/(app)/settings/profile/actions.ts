@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
@@ -14,7 +15,7 @@ import { recordAudit } from "@/lib/audit";
 export type ActionResult = BaseActionResult;
 
 const nameSchema = z.object({
-  name: z.string().trim().min(1, "Nom requis").max(80),
+  name: z.string().trim().min(1).max(80),
 });
 
 export async function updateName(
@@ -22,9 +23,10 @@ export async function updateName(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = nameSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0].message };
+    return { ok: false, error: t("nameRequired") };
   }
   await db.update(users).set({ name: parsed.data.name }).where(eq(users.id, userId));
   revalidatePath("/settings");
@@ -34,11 +36,10 @@ export async function updateName(
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1),
-    newPassword: z.string().min(10, "Au moins 10 caractères"),
+    newPassword: z.string().min(10),
     confirm: z.string(),
   })
   .refine((d) => d.newPassword === d.confirm, {
-    message: "Les deux mots de passe ne correspondent pas",
     path: ["confirm"],
   });
 
@@ -47,6 +48,7 @@ export async function updatePassword(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = passwordSchema.safeParse({
     currentPassword: formData.get("currentPassword"),
@@ -55,7 +57,17 @@ export async function updatePassword(
   });
 
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0].message };
+    const field = parsed.error.issues[0].path[0];
+    return {
+      ok: false,
+      error: t(
+        field === "newPassword"
+          ? "passwordTooShort"
+          : field === "confirm"
+            ? "passwordMismatch"
+            : "invalidFields"
+      ),
+    };
   }
 
   const [user] = await db
@@ -64,10 +76,10 @@ export async function updatePassword(
     .where(eq(users.id, userId))
     .limit(1);
 
-  if (!user) return { ok: false, error: "Compte introuvable." };
+  if (!user) return { ok: false, error: t("accountNotFound") };
 
   const ok = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
-  if (!ok) return { ok: false, error: "Mot de passe actuel incorrect." };
+  if (!ok) return { ok: false, error: t("wrongPassword") };
 
   const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bump tokenVersion → invalide les sessions JWT existantes (cf. callback jwt).

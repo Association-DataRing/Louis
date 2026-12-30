@@ -9,6 +9,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/db";
 import { documents, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/permissions";
+import { violates } from "@/lib/db-errors";
 import { recordAudit } from "@/lib/audit";
 import { deleteDocumentFiles } from "@/lib/document-files";
 import {
@@ -56,8 +57,7 @@ export async function createUser(
       role: parsed.data.role,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Erreur";
-    if (msg.includes("users_email_unique")) {
+    if (violates(err, "users_email_unique")) {
       return { ok: false, error: "Cet email est déjà utilisé." };
     }
     return { ok: false, error: "Impossible de créer l'utilisateur." };

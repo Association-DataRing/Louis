@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { eq } from "drizzle-orm";
 import { count } from "drizzle-orm";
 import {
@@ -9,6 +9,7 @@ import {
   IconTable,
   IconShield,
 } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import {
@@ -23,6 +24,7 @@ import { PasswordForm } from "./password-form";
 
 export default async function ProfilePage() {
   const t = await getTranslations("settings.profile");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
   const session = await auth();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
@@ -86,11 +88,11 @@ export default async function ProfilePage() {
               </span>
             )}
             <span className="text-[10px] text-muted-foreground">
-              {t("createdAt", { date: formatDate(user?.createdAt) })}
+              {t("createdAt", { date: formatDate(user?.createdAt, formatLocale) })}
             </span>
             {user?.lastLogin && (
               <span className="text-[10px] text-muted-foreground">
-                {t("lastLogin", { date: formatDate(user.lastLogin) })}
+                {t("lastLogin", { date: formatDate(user.lastLogin, formatLocale) })}
               </span>
             )}
           </div>
@@ -171,9 +173,12 @@ function StatCard({
   );
 }
 
-function formatDate(d: Date | null | undefined): string {
+function formatDate(
+  d: Date | null | undefined,
+  formatLocale: string
+): string {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("fr-FR", {
+  return new Date(d).toLocaleDateString(formatLocale, {
     day: "numeric",
     month: "long",
     year: "numeric",

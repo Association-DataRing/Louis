@@ -10,5 +10,7 @@
   "empty": "No conversation yet.",
   "noResults": "No results.",
   "myProfile": "My profile",
-  "signOut": "Sign out"
+  "signOut": "Sign out",
+  "loadMore": "Show more conversations",
+  "mainNav": "Main navigation"
 }

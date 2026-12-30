@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -27,8 +28,9 @@ export async function addModel(
   payload: z.infer<typeof addModelSchema>
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = addModelSchema.safeParse(payload);
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   const { providerType, modelId, label, hint } = parsed.data;
 
@@ -76,8 +78,9 @@ export async function addModelsBulk(
   // Auth check (chaque addModel re-vérifie l'auth, mais on coupe court
   // ici si l'utilisateur n'est pas loggué pour éviter N appels inutiles).
   await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = bulkSchema.safeParse(payload);
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   for (const m of parsed.data.models) {
     const result = await addModel({

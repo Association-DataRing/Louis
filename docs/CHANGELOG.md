@@ -7,6 +7,74 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-30 : comptes, partage et sécurité
+
+- **Aperçu Word** : un fichier .docx piégé pouvait exécuter du script dans la
+  session de la personne qui l'ouvrait. Mise à jour recommandée à tous.
+- **Connexion** : des essais faits par un inconnu ne bloquent plus un utilisateur
+  sur un navigateur qu'il a déjà utilisé. Seuls les échecs comptent. Sans Redis,
+  les plafonds sont comptés en mémoire au lieu de disparaître.
+- **2FA** : secrets chiffrés en base, remplacement impossible sans désactivation
+  préalable, réinitialisation par un administrateur (auditée).
+- **Mot de passe réinitialisé par un administrateur** : ferme les sessions
+  ouvertes du compte.
+- **Suppression d'un compte** : refusée tant qu'il partage des données, avec un
+  écran de transfert. Ses fichiers sont effacés du stockage.
+- **Dernier administrateur** : ne peut plus être désactivé, rétrogradé ou
+  supprimé, même par deux actions simultanées.
+- **Projets partagés** : un collaborateur ne peut plus en sortir le document d'un
+  autre. Le dossier d'un projet ne se supprime plus avant le projet.
+- **Adresses saisies** (fournisseur, serveur MCP) : le contrôle porte sur
+  l'adresse réellement jointe, redirections comprises.
+- **Outils MCP** : un nom trop long pour OpenAI est raccourci. Les noms complets
+  déjà enregistrés restent valables.
+- **Chiffrement des anciens documents** : une coupure du script ne peut plus
+  rendre un document illisible.
+- **Réindexation** : un document modifié dans l'éditeur est réindexé, l'ancienne
+  version n'est retirée qu'après une indexation réussie. Comptée dans
+  `RATE_LIMIT_UPLOAD_PER_HOUR`.
+- **Journal d'audit** : ajout et retrait de collaborateur, transferts, accès d'un
+  administrateur à un projet dont il n'est pas membre.
+- **Conservation des conversations** : durée réglable dans `/admin/cabinet`.
+
+### 2026-12-30 : interface
+
+- **Chat** : l'équipe d'agents, les pièces jointes et le texte en cours de saisie
+  sont conservés d'un tour à l'autre et au rechargement.
+- **Chat** : modifier une question, relancer ou arrêter une réponse ne scinde
+  plus la conversation. Les erreurs (plafond, session expirée, trop de messages)
+  sont expliquées.
+- **Documents** : confirmation avant de perdre une modification non enregistrée ;
+  les longs PDF s'ouvrent page par page et défilent jusqu'au passage cité.
+- **Recherche** : la barre latérale, la palette et le sélecteur de documents
+  cherchent dans tout l'historique, plus seulement dans les 50 derniers éléments.
+- **Accessibilité** : contrastes relevés, blocs de code lisibles en thème clair,
+  cartes de fournisseur utilisables au clavier.
+- **Anglais** : installation, dates et erreurs les plus courantes traduites.
+
+### 2026-12-30 : installation, mises à jour et sauvegardes
+
+- **Sauvegarde** : `backup.sh` et `restore.sh`, livrés par l'installeur, couvrent
+  la base, les documents et le `.env`, chiffrés. L'ancien script ne marchait pas
+  sur l'installation Docker.
+- **Mise à jour** : `update.sh` et `update.ps1` récupèrent aussi le compose de la
+  version visée et s'arrêtent en cas d'échec. Instances 0.3.0 et antérieures :
+  relancer une fois la commande d'installation, dans le dossier d'origine.
+- **Version** : `--tag` accepte `v0.3.0` ou `0.3.0` et s'applique aussi en mise à
+  jour. Revenir à la 0.3.0 ou avant est refusé, car cela effacerait des données.
+- **Installeur** : s'arrête si Louis est déjà installé dans un autre dossier, au
+  lieu de casser l'instance. Il attend que la base réponde avant d'annoncer la fin.
+- **HTTPS** : `AUTH_URL=https://…` dans le `.env` rend le cookie de session
+  `Secure`. Chacun devra se reconnecter une fois.
+- **Réglages** : limites de requêtes, budget de contexte, mémoire, OCR hors ligne
+  et `CRON_SECRET` du `.env` arrivent enfin à l'application.
+- **Purge des conversations** : appelée chaque jour par le service `cron` si
+  `CRON_SECRET` et une durée sont définis.
+- **Exploitation** : journaux Docker limités, mémoire de Gotenberg plafonnée,
+  index ajoutés sur l'audit, les conversations et les analyses.
+- **Publication** : tests avant toute image, `latest` réservé à la plus haute
+  version stable, droits du jeton CI réduits.
+
 ### 2026-12-30 : réponses justes
 
 - **BODACC** : la recherche ignorait le nom demandé et rendait les dernières

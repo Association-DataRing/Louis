@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { AuthError } from "next-auth";
+import { getTranslations } from "next-intl/server";
 import { signIn } from "@/auth";
 import { db } from "@/db";
 import { users } from "@/db/schema";
@@ -33,8 +34,9 @@ export async function createFirstAdmin(
   _prev: CreateAdminResult | null,
   formData: FormData
 ): Promise<CreateAdminResult> {
+  const t = await getTranslations("setup.errors");
   if (!(await instanceIsFresh())) {
-    return { ok: false, error: "Cette instance est déjà installée." };
+    return { ok: false, error: t("alreadyInstalled") };
   }
 
   const parsed = adminSchema.safeParse({
@@ -45,8 +47,7 @@ export async function createFirstAdmin(
   if (!parsed.success) {
     return {
       ok: false,
-      error:
-        "Vérifiez les champs : le mot de passe doit faire au moins 12 caractères.",
+      error: t("invalidFields"),
     };
   }
 
@@ -61,7 +62,7 @@ export async function createFirstAdmin(
       .returning({ id: users.id });
     userId = created.id;
   } catch {
-    return { ok: false, error: "Impossible de créer le compte." };
+    return { ok: false, error: t("createFailed") };
   }
 
   await recordAudit({
@@ -83,7 +84,7 @@ export async function createFirstAdmin(
     if (err instanceof AuthError) {
       return {
         ok: false,
-        error: "Compte créé mais connexion impossible. Passez par /login.",
+        error: t("signInFailed"),
       };
     }
     throw err; // NEXT_REDIRECT : navigation prise en charge par Next.

@@ -49,3 +49,16 @@ export const mcpServers = pgTable(
 
 export type McpServer = typeof mcpServers.$inferSelect;
 export type NewMcpServer = typeof mcpServers.$inferInsert;
+
+/** Ce que l'interface en affiche, sans les secrets chiffrés. */
+export type McpServerView = Pick<
+  McpServer,
+  | "id"
+  | "label"
+  | "transport"
+  | "url"
+  | "isActive"
+  | "toolsJson"
+  | "lastSyncedAt"
+  | "lastSyncError"
+>;

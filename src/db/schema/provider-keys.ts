@@ -44,3 +44,15 @@ export const providerKeys = pgTable(
 
 export type ProviderKey = typeof providerKeys.$inferSelect;
 export type NewProviderKey = typeof providerKeys.$inferInsert;
+
+/** Ce que l'interface en affiche, sans les secrets chiffrés. */
+export type ProviderKeyView = Pick<
+  ProviderKey,
+  | "id"
+  | "type"
+  | "label"
+  | "baseUrl"
+  | "isActive"
+  | "isDefault"
+  | "lastTestStatus"
+>;

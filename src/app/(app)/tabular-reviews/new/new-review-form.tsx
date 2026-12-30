@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { nanoid } from "nanoid";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,17 +28,19 @@ type KeyOption = { id: string; label: string; type: ProviderType };
 type EnabledModel = { providerType: ProviderType } & ModelOption;
 type DocOption = { id: string; filename: string };
 
+// `id` : simple clé React. nanoid et non crypto.randomUUID, absent du navigateur
+// quand Louis est servi en HTTP sur le réseau local.
 type Column = { id: string; label: string; prompt: string };
 
 const DEFAULT_COLUMNS: Column[] = [
   {
-    id: crypto.randomUUID(),
+    id: nanoid(),
     label: "Type de document",
     prompt:
       "Nature du document : contrat, mémo, décision, courrier, autre. Sois précis.",
   },
   {
-    id: crypto.randomUUID(),
+    id: nanoid(),
     label: "Date principale",
     prompt:
       "Date la plus importante du document (signature, décision, etc.). Format JJ/MM/AAAA.",
@@ -89,7 +92,7 @@ export function NewReviewForm({
   function addColumn() {
     setColumns((cols) => [
       ...cols,
-      { id: crypto.randomUUID(), label: "", prompt: "" },
+      { id: nanoid(), label: "", prompt: "" },
     ]);
   }
 

@@ -1,9 +1,10 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   IconExternalLink,
   IconScale,
   IconBuilding,
 } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 
 /**
  * Cartes de citation pour les sources juridiques externes (R3). Les outils
@@ -130,7 +131,7 @@ export function LegifranceCitations({ hits }: { hits: LegifranceHitView[] }) {
               {h.excerpt}
             </span>
           )}
-          <span className="text-[10px] text-muted-foreground/70">
+          <span className="text-[10px] text-muted-foreground">
             legifrance.gouv.fr
           </span>
         </ExternalCard>
@@ -176,6 +177,7 @@ export function PappersResults({ results }: { results: PappersResultView[] }) {
 
 export function PappersCompany({ d }: { d: PappersDetailsView }) {
   const t = useTranslations("chat");
+  const formatLocale = formatLocales[useLocale() as Locale];
   const dirigeants = (d.dirigeants ?? []).slice(0, 4);
   return (
     <CardShell
@@ -196,7 +198,7 @@ export function PappersCompany({ d }: { d: PappersDetailsView }) {
           SIREN {d.siren}
           {d.forme_juridique ? ` · ${d.forme_juridique}` : ""}
           {typeof d.capital === "number"
-            ? ` · capital ${d.capital.toLocaleString("fr-FR")} €`
+            ? ` · capital ${d.capital.toLocaleString(formatLocale)} €`
             : ""}
           {d.effectif ? ` · ${d.effectif}` : ""}
         </span>

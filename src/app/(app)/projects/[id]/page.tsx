@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { desc, eq, inArray } from "drizzle-orm";
 import {
   IconArrowLeft,
@@ -8,6 +8,7 @@ import {
   IconPlus,
   IconUsersGroup,
 } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { conversations, documents, projects, users } from "@/db/schema";
@@ -33,6 +34,7 @@ export default async function ProjectDetailPage({
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
   const t = await getTranslations("projects.detail");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
 
   const { id } = await params;
 
@@ -186,7 +188,7 @@ export default async function ProjectDetailPage({
                     </span>
                   )}
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    {new Date(c.updatedAt).toLocaleDateString("fr-FR")}
+                    {new Date(c.updatedAt).toLocaleDateString(formatLocale)}
                   </span>
                 </Link>
               ))}

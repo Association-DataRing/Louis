@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { desc, eq, sql } from "drizzle-orm";
 import {
   IconArrowUpRight,
@@ -8,6 +8,7 @@ import {
   IconFileText,
   IconUsersGroup,
 } from "@tabler/icons-react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import {
@@ -40,6 +41,7 @@ export default async function ProjectsPage() {
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
   const t = await getTranslations("projects.list");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
 
   const convCountSql = sql<number>`(
     SELECT COUNT(*) FROM ${conversations}
@@ -192,7 +194,7 @@ export default async function ProjectsPage() {
                   <span className="sr-only">{t("srDocuments")}</span>
                 </span>
                 <span className="text-xs text-muted-foreground tabular-nums sm:w-20 sm:text-right inline-flex items-center gap-1 justify-end">
-                  {new Date(p.updatedAt).toLocaleDateString("fr-FR")}
+                  {new Date(p.updatedAt).toLocaleDateString(formatLocale)}
                   <IconArrowUpRight
                     className="size-3.5 opacity-0 group-hover:opacity-100 transition-opacity"
                     aria-hidden

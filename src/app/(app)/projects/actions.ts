@@ -4,6 +4,7 @@ import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -31,6 +32,7 @@ export async function createProject(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = createSchema.safeParse({
     name: formData.get("name"),
@@ -43,8 +45,8 @@ export async function createProject(
       ok: false,
       error:
         field === "description"
-          ? "La description ne peut pas dépasser 500 caractères."
-          : "Le nom du projet est requis (80 caractères max).",
+          ? t("descriptionTooLong")
+          : t("projectNameRequired"),
     };
   }
 
@@ -68,7 +70,7 @@ export async function createProject(
         )
         .limit(1);
       if (!folder) {
-        return { ok: false, error: "Dossier de stockage introuvable." };
+        return { ok: false, error: t("storageFolderNotFound") };
       }
       folderId = folder.id;
     }
@@ -151,13 +153,14 @@ export async function addProjectCollaborator(
   collaboratorUserId: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const access = await resolveProjectAccess(userId, projectId);
-  if (!access) return { ok: false, error: "Projet introuvable." };
+  if (!access) return { ok: false, error: t("projectNotFound") };
   if (!access.canManage) {
-    return { ok: false, error: "Réservé au propriétaire ou à un administrateur." };
+    return { ok: false, error: t("ownerOrAdminOnly") };
   }
   if (collaboratorUserId === access.ownerId) {
-    return { ok: false, error: "Le propriétaire a déjà accès au projet." };
+    return { ok: false, error: t("ownerAlreadyMember") };
   }
 
   const [target] = await db
@@ -166,7 +169,7 @@ export async function addProjectCollaborator(
     .where(eq(users.id, collaboratorUserId))
     .limit(1);
   if (!target || !target.isActive) {
-    return { ok: false, error: "Utilisateur introuvable ou désactivé." };
+    return { ok: false, error: t("userNotFound") };
   }
 
   const [added] = await db
@@ -199,10 +202,11 @@ export async function removeProjectCollaborator(
   collaboratorUserId: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const access = await resolveProjectAccess(userId, projectId);
-  if (!access) return { ok: false, error: "Projet introuvable." };
+  if (!access) return { ok: false, error: t("projectNotFound") };
   if (!access.canManage) {
-    return { ok: false, error: "Réservé au propriétaire ou à un administrateur." };
+    return { ok: false, error: t("ownerOrAdminOnly") };
   }
 
   const [removed] = await db

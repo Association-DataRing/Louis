@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import {
   conversations,
-  documents,
   documentFolders,
   messages,
   pipelineAgents,
@@ -16,11 +15,8 @@ import {
   workflows,
 } from "@/db/schema";
 import { seedPresetsForUser } from "@/lib/orchestrator";
-import {
-  auditAdminAccess,
-  listSharedDocumentIds,
-  resolveProjectAccess,
-} from "@/lib/projects/access";
+import { auditAdminAccess, resolveProjectAccess } from "@/lib/projects/access";
+import { listAttachableDocuments } from "@/lib/search/lists";
 import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { getEnabledSkills } from "@/lib/skills/enabled";
 import type { ProviderType } from "@/lib/providers/catalog";
@@ -107,8 +103,19 @@ export default async function ChatPage({
   const allAgents =
     pipelineRows.length > 0
       ? await db
-          .select()
+          .select({
+            id: pipelineAgents.id,
+            pipelineId: pipelineAgents.pipelineId,
+            role: pipelineAgents.role,
+            label: pipelineAgents.label,
+          })
           .from(pipelineAgents)
+          .where(
+            inArray(
+              pipelineAgents.pipelineId,
+              pipelineRows.map((p) => p.id)
+            )
+          )
           .orderBy(asc(pipelineAgents.position))
       : [];
 
@@ -148,29 +155,9 @@ export default async function ChatPage({
   });
 
   // Picker du trombone : documents perso + documents des projets partagés
-  // (où l'utilisateur est collaborateur), pour pouvoir les joindre au chat.
-  const sharedDocIds = await listSharedDocumentIds(userId);
-  const docOwnerOrShared =
-    sharedDocIds.length > 0
-      ? or(eq(documents.userId, userId), inArray(documents.id, sharedDocIds))
-      : eq(documents.userId, userId);
-
-  const docList = await db
-    .select({
-      id: documents.id,
-      filename: documents.filename,
-      sizeBytes: documents.sizeBytes,
-      folderId: documents.folderId,
-    })
-    .from(documents)
-    .where(
-      and(
-        docOwnerOrShared,
-        or(isNotNull(documents.extractedText), isNotNull(documents.encExtractedText))
-      )
-    )
-    .orderBy(desc(documents.createdAt))
-    .limit(50);
+  // (où l'utilisateur est collaborateur), pour pouvoir les joindre au chat. Les
+  // plus récents d'emblée, les autres par la recherche du picker.
+  const docList = await listAttachableDocuments(userId);
 
   // Dossiers de l'utilisateur — pour afficher l'arborescence réelle dans le
   // picker du trombone (dossiers + sous-dossiers via parentFolderId).
@@ -204,6 +191,7 @@ export default async function ChatPage({
   }[] = [];
   let initialProviderKeyId = activeKeys[0].id;
   let initialModelId: string | null = null;
+  let initialPipelineId = sp.pipeline ?? null;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   // Si on charge une conversation existante, on hérite de SON projectId pour
@@ -229,6 +217,7 @@ export default async function ChatPage({
       initialProviderKeyId = conv.providerKeyId;
     }
     initialModelId = conv.modelId;
+    initialPipelineId = conv.pipelineId;
     if (conv.projectId) {
       const [p] = await db
         .select({ id: projects.id, name: projects.name })
@@ -267,13 +256,13 @@ export default async function ChatPage({
     (await getEnabledSkills(userId)).map((s) => [s.slug, s.name] as const)
   );
 
-  // key=currentId force le re-mount de ChatShell quand l'utilisateur change
-  // de conversation via la sidebar (navigation soft Next sinon ne ré-init pas
-  // le state interne de useChat).
+  // routeKey fait repartir ChatShell de zéro quand l'utilisateur change de
+  // conversation via la sidebar (navigation soft Next sinon ne ré-init pas le
+  // state interne de useChat).
   return (
     <ChatShell
       skillLabels={skillLabels}
-      key={currentId ?? `new-${projectIdFromUrl ?? ""}-${sp.pipeline ?? ""}-${sp.prompt ? "p" : ""}`}
+      routeKey={currentId ?? `new-${projectIdFromUrl ?? ""}-${sp.pipeline ?? ""}-${sp.prompt ? "p" : ""}`}
       providerKeys={activeKeys}
       initialProviderKeyId={initialProviderKeyId}
       initialModelId={initialModelId}
@@ -281,9 +270,7 @@ export default async function ChatPage({
       initialProjectId={
         currentId ? null : projectContext?.id ?? null
       }
-      initialPipelineId={
-        currentId ? null : sp.pipeline ?? null
-      }
+      initialPipelineId={initialPipelineId}
       initialPrompt={currentId ? null : sp.prompt ?? null}
       projectContext={conversationProjectContext}
       initialMessages={initialMessages}

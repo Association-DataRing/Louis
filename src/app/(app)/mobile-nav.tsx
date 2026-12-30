@@ -16,11 +16,18 @@ type Props = {
     projectId: string | null;
     pinnedAt?: Date | null;
   }[];
+  hasMoreConversations: boolean;
   projects: { id: string; name: string }[];
   onboarding?: import("./getting-started").OnboardingState;
 };
 
-export function MobileNav({ user, conversations, projects, onboarding }: Props) {
+export function MobileNav({
+  user,
+  conversations,
+  hasMoreConversations,
+  projects,
+  onboarding,
+}: Props) {
   const [open, setOpen] = useState(false);
   const t = useTranslations("mobileNav");
 
@@ -38,6 +45,7 @@ export function MobileNav({ user, conversations, projects, onboarding }: Props) 
           <SidebarContent
             user={user}
             conversations={conversations}
+            hasMoreConversations={hasMoreConversations}
             projects={projects}
             onboarding={onboarding}
             onNavigate={() => setOpen(false)}

@@ -2,6 +2,7 @@
 
 import { AuthError } from "next-auth";
 import { headers } from "next/headers";
+import { getTranslations } from "next-intl/server";
 import { knownDevice, signIn, verifyPasswordStep } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -29,9 +30,10 @@ async function getClientIp(): Promise<string> {
   return "unknown";
 }
 
-function tooManyAttempts(resetAt: number): string {
+async function tooManyAttempts(resetAt: number): Promise<string> {
+  const t = await getTranslations("errors.actions");
   const retryS = Math.ceil((resetAt - Date.now()) / 1000);
-  return `Trop de tentatives. Réessayez dans ${retryS} secondes.`;
+  return t("tooManyAttempts", { seconds: retryS });
 }
 
 /**
@@ -51,12 +53,13 @@ export async function loginAction(
   _prev: LoginState,
   formData: FormData
 ): Promise<LoginState> {
+  const t = await getTranslations("errors.actions");
   const step = formData.get("step") === "totp" ? "totp" : "credentials";
   const email = formData.get("email");
   const password = formData.get("password");
 
   if (typeof email !== "string" || typeof password !== "string") {
-    return { step: "credentials", error: "Champs requis manquants." };
+    return { step: "credentials", error: t("loginFieldsMissing") };
   }
 
   // Rate-limit anti brute-force par IP. La fenêtre est globale (toute
@@ -68,7 +71,7 @@ export async function loginAction(
   if (!(await knownDevice(email))) {
     const rl = await rateLimit("login", await getClientIp());
     if (!rl.allowed) {
-      return { step, error: tooManyAttempts(rl.resetAt) };
+      return { step, error: await tooManyAttempts(rl.resetAt) };
     }
   }
 
@@ -76,10 +79,10 @@ export async function loginAction(
   if (step === "credentials") {
     const res = await verifyPasswordStep(email, password);
     if (res.status === "limited") {
-      return { step: "credentials", error: tooManyAttempts(res.resetAt) };
+      return { step: "credentials", error: await tooManyAttempts(res.resetAt) };
     }
     if (res.status === "invalid") {
-      return { step: "credentials", error: "Identifiants invalides." };
+      return { step: "credentials", error: t("loginInvalid") };
     }
     if (res.needsTotp) {
       // Mot de passe valide mais 2FA activée → on demande le code. Aucune
@@ -105,9 +108,9 @@ export async function loginAction(
       // À l'étape 2, le mot de passe a déjà été validé : un échec ici = code
       // 2FA invalide. On reste sur l'écran de code.
       if (step === "totp") {
-        return { step: "totp", error: "Code de vérification invalide." };
+        return { step: "totp", error: t("totpInvalid") };
       }
-      return { step: "credentials", error: "Identifiants invalides." };
+      return { step: "credentials", error: t("loginInvalid") };
     }
     // Next.js redirect throws are expected — re-throw.
     throw err;

@@ -53,7 +53,9 @@
     "noDocWithText": "No document with extracted text.",
     "importFile": "Import a file →",
     "attachToPrompt": "Attach to prompt",
-    "attachToPromptHint": "The extracted text will be inserted into the system prompt."
+    "attachToPromptHint": "The extracted text will be inserted into the system prompt.",
+    "searchDocuments": "Search your documents",
+    "noDocumentFound": "No document found."
   },
   "usage": {
     "detailsAria": "Conversation usage details",
@@ -256,6 +258,20 @@
     "generic": {
       "title": "An error occurred",
       "description": "Unknown error while communicating with the provider."
+    },
+    "quotaExceeded": {
+      "title": "Monthly quota reached",
+      "description": "You have reached the spending limit set by your firm's administrator. Your key and your provider are not the cause.",
+      "hint": "Ask the administrator to raise the limit, or wait until next month."
+    },
+    "sessionExpired": {
+      "title": "Your session has expired",
+      "description": "Sign in again, then resend your question. Copy it first if it is long.",
+      "hintLabel": "Sign in"
+    },
+    "tooManyMessages": {
+      "title": "Too many messages in a short time",
+      "description": "Louis limits the number of messages per minute. Wait a minute, then try again."
     }
   },
   "approval": {
@@ -267,7 +283,9 @@
     "viewDetail": "View action details",
     "approve": "Approve",
     "deny": "Deny",
-    "timeout": "Without a response within 5 min, the action is denied."
+    "timeout": "Without a response within 5 min, the action is denied.",
+    "failed": "Your answer could not be sent. Please try again.",
+    "sessionExpired": "Your session has expired: nothing was approved. Please sign in again."
   },
   "reasoning": {
     "thinking": "Thinking",
@@ -330,7 +348,9 @@
       "bulletList": "Bullet list",
       "orderedList": "Numbered list",
       "quote": "Quote"
-    }
+    },
+    "confirmDiscard": "This document has unsaved changes. Continue and lose them?",
+    "previewUnsaved": "The preview shows the last saved version. Your changes are kept: save them to see them here."
   },
   "toolMeta": {
     "chips": {
@@ -353,5 +373,12 @@
       "searches": "{count, plural, one {# search} other {# searches}}",
       "reads": "{count, plural, one {# read} other {# reads}}"
     }
+  },
+  "actionErrors": {
+    "failed": "The operation failed. Please try again.",
+    "invalidContent": "The message must be between 1 and 10,000 characters long.",
+    "conversationNotFound": "Conversation not found.",
+    "messageNotFound": "This message was not saved. Please resend your question.",
+    "notEditable": "Only your own messages can be edited."
   }
 }

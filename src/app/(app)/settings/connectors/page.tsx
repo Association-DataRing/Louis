@@ -9,7 +9,7 @@ import {
 } from "@tabler/icons-react";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { connectorKeys, type ConnectorKey } from "@/db/schema";
+import { connectorKeys, type ConnectorKeyView } from "@/db/schema";
 import {
   CONNECTOR_TYPES,
   type ConnectorType,
@@ -48,12 +48,20 @@ export default async function ConnectorsPage() {
   const userId = session.user.id;
 
   const allKeys = await db
-    .select()
+    // Colonnes listées une à une : ces lignes partent au navigateur, les secrets
+    // chiffrés n'ont rien à y faire.
+    .select({
+      id: connectorKeys.id,
+      type: connectorKeys.type,
+      label: connectorKeys.label,
+      isActive: connectorKeys.isActive,
+      lastTestStatus: connectorKeys.lastTestStatus,
+    })
     .from(connectorKeys)
     .where(eq(connectorKeys.userId, userId))
     .orderBy(desc(connectorKeys.createdAt));
 
-  const keysByType = new Map<ConnectorType, ConnectorKey[]>();
+  const keysByType = new Map<ConnectorType, ConnectorKeyView[]>();
   for (const k of allKeys) {
     if (!keysByType.has(k.type)) keysByType.set(k.type, []);
     keysByType.get(k.type)!.push(k);

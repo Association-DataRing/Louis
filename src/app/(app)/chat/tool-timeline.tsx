@@ -98,7 +98,7 @@ export function ToolTimeline({
         {collapsed && preview && (
           <span
             className={cn(
-              "min-w-0 flex-1 truncate text-xs text-muted-foreground/75",
+              "min-w-0 flex-1 truncate text-xs text-muted-foreground",
               pendingRow && "reasoning-shimmer"
             )}
             aria-hidden
@@ -108,7 +108,7 @@ export function ToolTimeline({
         )}
         <IconChevronDown
           className={cn(
-            "size-4 shrink-0 text-muted-foreground/60 group-hover/h:text-muted-foreground transition-transform",
+            "size-4 shrink-0 text-muted-foreground group-hover/h:text-muted-foreground transition-transform",
             collapsed && "-rotate-90",
             collapsed && preview ? "" : "ml-auto"
           )}
@@ -154,7 +154,7 @@ export function ToolTimeline({
                         {row.label}
                       </span>
                       {row.summary && (
-                        <span className="text-muted-foreground/80"> · {row.summary}</span>
+                        <span className="text-muted-foreground"> · {row.summary}</span>
                       )}
                     </span>
                     <span className="shrink-0 text-[11px] text-muted-foreground rounded-md bg-muted/60 px-2 py-0.5">

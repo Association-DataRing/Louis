@@ -1,0 +1,45 @@
+{
+  "documentTitle": "Installation · Louis",
+  "footer": "Souverain par conception : vos données et vos clés restent sur cette instance.",
+  "steps": {
+    "label": "Progression",
+    "account": "Votre compte",
+    "provider": "Intelligence",
+    "done": "Prêt"
+  },
+  "account": {
+    "title": "Bienvenue sur Louis.",
+    "intro": "Cette instance vous appartient. Commençons par créer votre compte administrateur : il contrôle les membres, les quotas et la configuration.",
+    "name": "Votre nom",
+    "namePlaceholder": "Marie Dupont",
+    "email": "Adresse e-mail",
+    "emailPlaceholder": "vous@cabinet.fr",
+    "password": "Mot de passe",
+    "passwordOk": "Longueur suffisante",
+    "passwordHint": "12 caractères minimum, encore {count}.",
+    "creating": "Création…",
+    "create": "Créer mon compte"
+  },
+  "provider": {
+    "title": "Connectez votre intelligence.",
+    "intro": "Louis fonctionne avec vos propres clés API : <strong>elles ne quittent jamais votre instance</strong>. Choisissez un provider, collez votre clé : Louis la teste avant de l'enregistrer.",
+    "later": "Plus tard"
+  },
+  "done": {
+    "title": "Louis est prêt.",
+    "introSkipped": "Votre compte est créé. Il restera à connecter une clé IA depuis les réglages pour commencer à converser.",
+    "intro": "Tout est en place. Posez votre première question : vos documents, vos sources et vos agents suivront.",
+    "accountCreated": "Compte administrateur créé",
+    "keyTested": "Clé {provider} testée et chiffrée",
+    "modelsReady": "{count, plural, one {# modèle prêt} other {# modèles prêts}} à l'emploi",
+    "catalogEnabled": "Catalogue de modèles activé",
+    "openDashboard": "Ouvrir le tableau de bord",
+    "startChat": "Commencer à converser"
+  },
+  "errors": {
+    "alreadyInstalled": "Cette instance est déjà installée.",
+    "invalidFields": "Vérifiez les champs : le mot de passe doit faire au moins 12 caractères.",
+    "createFailed": "Impossible de créer le compte.",
+    "signInFailed": "Compte créé mais connexion impossible. Passez par /login."
+  }
+}
