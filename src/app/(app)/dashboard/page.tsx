@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { getFormatter, getTranslations } from "next-intl/server";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   IconArrowUpRight,
   IconKey,
@@ -15,7 +15,6 @@ import { db } from "@/db";
 import {
   conversations,
   documents,
-  messages,
   projects,
   providerKeys,
 } from "@/db/schema";
@@ -24,16 +23,16 @@ import {
   formatCost,
   formatTotals,
 } from "@/lib/providers/pricing";
-import { getUserMonthlyQuotaCents } from "@/lib/usage/quota";
-import { listEnabledModels } from "../settings/models/actions";
+import { getUserMonthlyQuotaCents, usageRows } from "@/lib/usage/quota";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { listActiveConnectorTypes } from "@/lib/connectors/runtime";
-import { formatRelativeFr } from "@/lib/format/time";
 import { ModuleHelp } from "@/components/module-help";
 
 export default async function DashboardPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   const t = await getTranslations("dashboard");
+  const format = await getFormatter();
   const userId = session.user.id;
   const firstName = session?.user?.name?.split(/[\s.]/)[0] ?? "";
 
@@ -81,21 +80,7 @@ export default async function DashboardPage() {
       .from(documents)
       .where(eq(documents.userId, userId))
       .then((r) => r[0]?.n ?? 0),
-    db
-      .select({
-        modelId: messages.modelId,
-        inputTokens: messages.inputTokens,
-        outputTokens: messages.outputTokens,
-      })
-      .from(messages)
-      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-      .where(
-        and(
-          eq(conversations.userId, userId),
-          eq(messages.role, "assistant"),
-          gte(messages.createdAt, monthStart)
-        )
-      ),
+    usageRows({ userId, since: monthStart }),
     getUserMonthlyQuotaCents(userId),
     listEnabledModels(userId),
     listActiveConnectorTypes(userId),
@@ -199,7 +184,7 @@ export default async function DashboardPage() {
                   <div className="min-w-0">
                     <p className="font-medium truncate">{c.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {formatRelativeFr(c.updatedAt)}
+                      {format.relativeTime(c.updatedAt)}
                       {c.projectId && ` · ${t("recent.inProject")}`}
                     </p>
                   </div>

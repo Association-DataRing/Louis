@@ -3,15 +3,15 @@ import { z } from "zod";
 import { pappersSearch, pappersGet } from "./pappers";
 import { legifranceSearch } from "./piste";
 import { judilibreSearch, judilibreGetDecision } from "./judilibre";
-import { bodaccSearch } from "./bodacc";
+import { BODACC_FAMILLES, bodaccSearch } from "./bodacc";
 import { bofipSearch } from "./bofip";
 import { listActiveConnectorTypes } from "./runtime";
 import { ragSearch } from "@/lib/rag/search";
 import { searchProjectMessages } from "@/lib/rag/message-search";
-import { NoEmbeddingProviderError } from "@/lib/rag/embed";
+import { hasEmbeddingBackend, NoEmbeddingProviderError } from "@/lib/rag/embed";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { documentChunks, documents, providerKeys } from "@/db/schema";
+import { documentChunks, documents } from "@/db/schema";
 import { runTool, toolError, toolOk } from "@/lib/tools/result";
 import { generateAndStore, storeBuffer } from "@/lib/docgen";
 import { buildRunCodeTool, codeExecutionEnabled } from "@/lib/sandbox/tool";
@@ -68,20 +68,8 @@ export async function buildToolsForUser(
   const generatedDocFolderId = scope?.folderId ?? null;
 
   // search_documents : disponible si l'utilisateur a au moins un chunk
-  // indexé ET une clé Mistral active (requise pour embedder la requête).
-  const hasMistral = await db
-    .select({ id: providerKeys.id })
-    .from(providerKeys)
-    .where(
-      and(
-        eq(providerKeys.userId, userId),
-        eq(providerKeys.type, "mistral"),
-        eq(providerKeys.isActive, true)
-      )
-    )
-    .limit(1);
-
-  if (hasMistral.length > 0) {
+  // indexé ET un backend d'embedding (requis pour vectoriser la requête).
+  if (await hasEmbeddingBackend(userId)) {
     // R9 : comptage SCOPÉ à l'utilisateur (et au projet si scope). Un
     // `$count(documentChunks)` global proposait search_documents à un user
     // sans aucun document dès qu'un AUTRE tenant avait indexé quelque chose
@@ -140,7 +128,7 @@ export async function buildToolsForUser(
               if (err instanceof NoEmbeddingProviderError) {
                 return toolError(
                   "config",
-                  "La recherche documentaire nécessite une clé Mistral active. Activez-la dans /providers."
+                  "La recherche documentaire nécessite un modèle d'embedding : endpoint local configuré par l'administrateur, ou clé Mistral active dans Paramètres > Providers."
                 );
               }
               throw err;
@@ -186,7 +174,7 @@ export async function buildToolsForUser(
               if (err instanceof NoEmbeddingProviderError) {
                 return toolError(
                   "config",
-                  "La recherche dans l'historique nécessite une clé Mistral active. Activez-la dans /providers."
+                  "La recherche dans l'historique nécessite un modèle d'embedding : endpoint local configuré par l'administrateur, ou clé Mistral active dans Paramètres > Providers."
                 );
               }
               throw err;
@@ -249,7 +237,7 @@ export async function buildToolsForUser(
 
     tools.judilibre_decision = tool({
       description:
-        "Récupère le texte intégral et les métadonnées d'une décision de justice par son identifiant Judilibre. Utilisez cet outil après judilibre_search pour obtenir le contenu complet d'un arrêt.",
+        "Récupère le texte et les métadonnées d'une décision de justice par son identifiant Judilibre. Une décision très longue perd son milieu (`truncated: true`), jamais son dispositif. Utilisez cet outil après judilibre_search pour obtenir le contenu complet d'un arrêt.",
       inputSchema: z.object({
         decision_id: z
           .string()
@@ -262,14 +250,14 @@ export async function buildToolsForUser(
 
     tools.bofip_search = tool({
       description:
-        "Recherche dans la doctrine fiscale (BOFIP — Bulletin Officiel des Finances Publiques) via PISTE. Renvoie instructions ministérielles, rescrits, commentaires de l'administration fiscale. Utilisez dès que la question porte sur le régime fiscal, la TVA, l'impôt sur les sociétés, la fiscalité des plus-values, etc.",
+        "Recherche dans la doctrine fiscale en vigueur (BOFIP, Bulletin officiel des finances publiques). Renvoie jusqu'à 5 publications : référence BOI, titre, date, lien permanent et début du texte. Pour lire une publication en entier, rappelez l'outil avec sa seule référence BOI. Utilisez-le dès que la question porte sur un régime fiscal, la TVA, l'impôt sur les sociétés, les plus-values, etc. Si 0 résultat, réessayez avec moins de mots.",
       inputSchema: z.object({
         query: z
           .string()
           .min(2)
-          .describe("Termes de recherche : thème fiscal, numéro d'instruction, référence BOI…"),
+          .describe("Deux à quatre mots-clés (« exonération résidence principale »), ou une référence exacte (« BOI-RFPI-PVI-10-40-10 »)."),
       }),
-      execute: async ({ query }) => bofipSearch(userId, query),
+      execute: async ({ query }) => bofipSearch(query),
     });
   }
 
@@ -284,15 +272,17 @@ export async function buildToolsForUser(
       query: z
         .string()
         .min(2)
-        .describe("Nom d'entreprise, numéro d'annonce, ou termes de recherche."),
+        .describe("Nom de l'entreprise ou du commerçant, ou SIREN (plus sûr)."),
       departement: z
         .string()
         .optional()
         .describe("Filtrer par département (2 chiffres, ex: '75' pour Paris)."),
       famille: z
-        .string()
+        .enum(BODACC_FAMILLES)
         .optional()
-        .describe("Type d'avis : 'Création', 'Modification', 'Radiation', 'Procédure collective', 'Vente/Cession'."),
+        .describe(
+          "Type d'avis : collective (procédures collectives), vente (ventes et cessions), dpc (dépôts des comptes), etc."
+        ),
       date_start: z
         .string()
         .optional()

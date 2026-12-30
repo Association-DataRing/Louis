@@ -2,22 +2,20 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { IconArrowRight, IconCheck } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ProviderKeyForm } from "@/components/provider-key-form";
+import { submitForm } from "@/lib/submit-form";
 import { cn } from "@/lib/utils";
 import { activateDefaultModels, createFirstAdmin } from "./actions";
 
 type Step = "account" | "provider" | "done";
 
-const STEPS: { id: Step; label: string }[] = [
-  { id: "account", label: "Votre compte" },
-  { id: "provider", label: "Intelligence" },
-  { id: "done", label: "Prêt" },
-];
+const STEPS: Step[] = ["account", "provider", "done"];
 
 /** Entrée commune des étapes — convention Louis : tw-animate + motion-safe. */
 const stepEnter =
@@ -29,6 +27,7 @@ export function SetupWizard({
   /** "provider" quand le compte admin existe déjà (reprise du wizard). */
   initialStep?: Extract<Step, "account" | "provider">;
 }) {
+  const t = useTranslations("setup");
   const router = useRouter();
   const [step, setStep] = useState<Step>(initialStep);
   const [skippedProvider, setSkippedProvider] = useState(false);
@@ -45,15 +44,14 @@ export function SetupWizard({
       {step === "provider" && (
         <section className={stepEnter}>
           <h1 className="font-heading text-4xl tracking-tight">
-            Connectez votre intelligence.
+            {t("provider.title")}
           </h1>
           <p className="mt-3 max-w-md text-sm text-muted-foreground">
-            Louis fonctionne avec vos propres clés API —{" "}
-            <strong className="font-medium text-foreground">
-              elles ne quittent jamais votre instance
-            </strong>
-            . Choisissez un provider, collez votre clé : Louis la teste avant
-            de l&apos;enregistrer.
+            {t.rich("provider.intro", {
+              strong: (chunks) => (
+                <strong className="font-medium text-foreground">{chunks}</strong>
+              ),
+            })}
           </p>
           <div className="mt-8">
             <ProviderKeyForm
@@ -79,7 +77,7 @@ export function SetupWizard({
                   }}
                   className="h-11 text-sm text-muted-foreground"
                 >
-                  Plus tard
+                  {t("provider.later")}
                 </Button>
               }
             />
@@ -99,14 +97,15 @@ export function SetupWizard({
 }
 
 function StepRail({ current }: { current: Step }) {
-  const currentIdx = STEPS.findIndex((s) => s.id === current);
+  const t = useTranslations("setup");
+  const currentIdx = STEPS.indexOf(current);
   return (
-    <ol className="mb-10 flex items-center gap-5" aria-label="Progression">
+    <ol className="mb-10 flex items-center gap-5" aria-label={t("steps.label")}>
       {STEPS.map((s, i) => {
         const done = i < currentIdx;
         const active = i === currentIdx;
         return (
-          <li key={s.id} className="flex items-center gap-2.5">
+          <li key={s} className="flex items-center gap-2.5">
             {done ? (
               <span className="grid size-6 shrink-0 place-items-center rounded-full bg-success/15 text-success">
                 <IconCheck className="size-3.5" />
@@ -115,7 +114,7 @@ function StepRail({ current }: { current: Step }) {
               <span
                 className={cn(
                   "font-heading text-xl tabular-nums leading-none",
-                  active ? "text-foreground" : "text-muted-foreground/50"
+                  active ? "text-foreground" : "text-muted-foreground"
                 )}
               >
                 {String(i + 1).padStart(2, "0")}
@@ -126,10 +125,10 @@ function StepRail({ current }: { current: Step }) {
                 "text-sm",
                 active
                   ? "font-medium text-foreground"
-                  : "text-muted-foreground/70"
+                  : "text-muted-foreground"
               )}
             >
-              {s.label}
+              {t(`steps.${s}`)}
             </span>
             {i < STEPS.length - 1 && (
               <span
@@ -145,6 +144,7 @@ function StepRail({ current }: { current: Step }) {
 }
 
 function AccountStep({ onDone }: { onDone: () => void }) {
+  const t = useTranslations("setup");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -165,17 +165,15 @@ function AccountStep({ onDone }: { onDone: () => void }) {
   return (
     <section className={stepEnter}>
       <h1 className="font-heading text-4xl tracking-tight">
-        Bienvenue sur Louis.
+        {t("account.title")}
       </h1>
       <p className="mt-3 max-w-md text-sm text-muted-foreground">
-        Cette instance vous appartient. Commençons par créer votre compte
-        administrateur — il contrôle les membres, les quotas et la
-        configuration.
+        {t("account.intro")}
       </p>
 
-      <form action={handleSubmit} className="mt-8 space-y-4">
+      <form {...submitForm(handleSubmit)} className="mt-8 space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="setup-name">Votre nom</Label>
+          <Label htmlFor="setup-name">{t("account.name")}</Label>
           <Input
             id="setup-name"
             name="name"
@@ -184,11 +182,11 @@ function AccountStep({ onDone }: { onDone: () => void }) {
             maxLength={120}
             autoComplete="name"
             className="h-11"
-            placeholder="Marie Dupont"
+            placeholder={t("account.namePlaceholder")}
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="setup-email">Adresse e-mail</Label>
+          <Label htmlFor="setup-email">{t("account.email")}</Label>
           <Input
             id="setup-email"
             name="email"
@@ -196,11 +194,11 @@ function AccountStep({ onDone }: { onDone: () => void }) {
             required
             autoComplete="email"
             className="h-11"
-            placeholder="vous@cabinet.fr"
+            placeholder={t("account.emailPlaceholder")}
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="setup-password">Mot de passe</Label>
+          <Label htmlFor="setup-password">{t("account.password")}</Label>
           <Input
             id="setup-password"
             name="password"
@@ -223,10 +221,10 @@ function AccountStep({ onDone }: { onDone: () => void }) {
             {pwOk ? (
               <span className="inline-flex items-center gap-1">
                 <IconCheck className="size-3" />
-                Longueur suffisante
+                {t("account.passwordOk")}
               </span>
             ) : (
-              `12 caractères minimum — encore ${12 - password.length}.`
+              t("account.passwordHint", { count: 12 - password.length })
             )}
           </p>
         </div>
@@ -242,7 +240,7 @@ function AccountStep({ onDone }: { onDone: () => void }) {
           disabled={pending || !pwOk}
           className="h-11 w-full text-sm"
         >
-          {pending ? "Création…" : "Créer mon compte"}
+          {pending ? t("account.creating") : t("account.create")}
           {!pending && <IconArrowRight className="size-4" />}
         </Button>
       </form>
@@ -261,25 +259,26 @@ function DoneStep({
   modelCount: number | null;
   onOpen: () => void;
 }) {
+  const t = useTranslations("setup");
   const items = [
-    "Compte administrateur créé",
+    t("done.accountCreated"),
     ...(providerLabel
       ? [
-          `Clé ${providerLabel} testée et chiffrée`,
+          t("done.keyTested", { provider: providerLabel }),
           modelCount
-            ? `${modelCount} modèle${modelCount > 1 ? "s" : ""} prêt${modelCount > 1 ? "s" : ""} à l'emploi`
-            : "Catalogue de modèles activé",
+            ? t("done.modelsReady", { count: modelCount })
+            : t("done.catalogEnabled"),
         ]
       : []),
   ];
 
   return (
     <section className={stepEnter}>
-      <h1 className="font-heading text-4xl tracking-tight">Louis est prêt.</h1>
+      <h1 className="font-heading text-4xl tracking-tight">{t("done.title")}</h1>
       <p className="mt-3 max-w-md text-sm text-muted-foreground">
         {skippedProvider
-          ? "Votre compte est créé. Il restera à connecter une clé IA depuis les réglages pour commencer à converser."
-          : "Tout est en place. Posez votre première question — vos documents, vos sources et vos agents suivront."}
+          ? t("done.introSkipped")
+          : t("done.intro")}
       </p>
 
       <ul className="mt-8 space-y-3">
@@ -294,7 +293,7 @@ function DoneStep({
       </ul>
 
       <Button onClick={onOpen} className="mt-10 h-11 w-full text-sm">
-        {skippedProvider ? "Ouvrir le tableau de bord" : "Commencer à converser"}
+        {skippedProvider ? t("done.openDashboard") : t("done.startChat")}
         <IconArrowRight className="size-4" />
       </Button>
     </section>

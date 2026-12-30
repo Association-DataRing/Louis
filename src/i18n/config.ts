@@ -24,6 +24,12 @@ export const localeLabels: Record<Locale, string> = {
   en: "English",
 };
 
+/** Format des dates et des nombres : en anglais, jour avant mois (Europe). */
+export const formatLocales: Record<Locale, string> = {
+  fr: "fr-FR",
+  en: "en-GB",
+};
+
 /** Garde de type : vrai si la valeur est une locale supportée. */
 export function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && (locales as readonly string[]).includes(value);

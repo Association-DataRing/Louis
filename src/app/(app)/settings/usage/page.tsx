@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { and, eq, gte, sql } from "drizzle-orm";
-import { getTranslations } from "next-intl/server";
+import { and, eq, sql } from "drizzle-orm";
+import { getLocale, getTranslations } from "next-intl/server";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { conversations, messages } from "@/db/schema";
@@ -10,37 +11,24 @@ import {
   formatCost,
   formatTotals,
 } from "@/lib/providers/pricing";
-import { getUserMonthlyQuotaCents } from "@/lib/usage/quota";
+import { getUserMonthlyQuotaCents, usageRows } from "@/lib/usage/quota";
 import { aggregateToolStats } from "@/lib/observability/query";
 
 export default async function UsagePage() {
   const t = await getTranslations("settings.usage");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
   const session = await auth();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthLabel = now.toLocaleDateString("fr-FR", {
+  const monthLabel = now.toLocaleDateString(formatLocale, {
     month: "long",
     year: "numeric",
   });
 
-  const rowsThisMonth = await db
-    .select({
-      modelId: messages.modelId,
-      inputTokens: messages.inputTokens,
-      outputTokens: messages.outputTokens,
-    })
-    .from(messages)
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(
-      and(
-        eq(conversations.userId, userId),
-        eq(messages.role, "assistant"),
-        gte(messages.createdAt, monthStart)
-      )
-    );
+  const rowsThisMonth = await usageRows({ userId, since: monthStart });
 
   const totalsMonth = aggregateCosts(rowsThisMonth);
   // Même formule que l'enforcement (route.ts via getMonthlySpendCents) pour
@@ -55,7 +43,7 @@ export default async function UsagePage() {
     (n, r) => n + (r.outputTokens ?? 0),
     0
   );
-  const messageCount = rowsThisMonth.length;
+  const callCount = rowsThisMonth.length;
 
   const perModel = new Map<
     string,
@@ -84,17 +72,7 @@ export default async function UsagePage() {
       return b.messages - a.messages;
     });
 
-  const rowsAllTime = await db
-    .select({
-      modelId: messages.modelId,
-      inputTokens: messages.inputTokens,
-      outputTokens: messages.outputTokens,
-    })
-    .from(messages)
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(
-      and(eq(conversations.userId, userId), eq(messages.role, "assistant"))
-    );
+  const rowsAllTime = await usageRows({ userId });
   const totalsAllTime = aggregateCosts(rowsAllTime);
   const allTimeMessages = await db
     .select({ n: sql<number>`count(*)::int` })
@@ -135,13 +113,13 @@ export default async function UsagePage() {
         <dl className="grid grid-cols-3 gap-x-6 gap-y-2">
           <Metric
             label={t("inputTokens")}
-            value={totalInputTokens.toLocaleString("fr-FR")}
+            value={totalInputTokens.toLocaleString(formatLocale)}
           />
           <Metric
             label={t("outputTokens")}
-            value={totalOutputTokens.toLocaleString("fr-FR")}
+            value={totalOutputTokens.toLocaleString(formatLocale)}
           />
-          <Metric label={t("aiMessages")} value={messageCount.toString()} />
+          <Metric label={t("aiMessages")} value={callCount.toString()} />
         </dl>
       </section>
 
@@ -227,7 +205,7 @@ export default async function UsagePage() {
                       {t("msgUnit", { count: r.messages })}
                     </span>
                     <span className="text-xs text-muted-foreground tabular-nums hidden sm:inline">
-                      {r.input.toLocaleString("fr-FR")}/{r.output.toLocaleString("fr-FR")}
+                      {r.input.toLocaleString(formatLocale)}/{r.output.toLocaleString(formatLocale)}
                     </span>
                     <span className="font-heading tabular-nums">
                       {r.cost ? formatCost(r.cost) : "—"}
@@ -258,7 +236,7 @@ export default async function UsagePage() {
               {t("messages")}
             </p>
             <p className="mt-2 font-heading text-4xl tracking-tight tabular-nums">
-              {allTimeMessages.toLocaleString("fr-FR")}
+              {allTimeMessages.toLocaleString(formatLocale)}
             </p>
           </div>
         </div>

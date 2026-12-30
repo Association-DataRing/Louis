@@ -54,7 +54,11 @@ type RawItem = {
  * horizontal le justifie.
  */
 function buildLines(items: RawItem[]): Line[] {
-  const raw = items.filter((i) => typeof i.str === "string" && i.str.trim() !== "");
+  // De haut en bas : seule la dernière ligne ouverte peut accueillir le fragment
+  // suivant. Chercher parmi toutes les lignes bloquait le serveur sur un PDF piégé.
+  const raw = items
+    .filter((i) => typeof i.str === "string" && i.str.trim() !== "")
+    .sort((a, b) => b.transform[5] - a.transform[5]);
   const groups: { y: number; parts: RawItem[] }[] = [];
 
   for (const it of raw) {
@@ -62,15 +66,13 @@ function buildLines(items: RawItem[]): Line[] {
     const y = it.transform[5];
     // Tolérance verticale = demi-hauteur de glyphe : absorbe les micro-écarts
     // de baseline sans fusionner deux lignes distinctes.
-    let group = groups.find((g) => Math.abs(g.y - y) <= Math.max(2, size * 0.5));
-    if (!group) {
+    let group = groups.at(-1);
+    if (!group || group.y - y > Math.max(2, size * 0.5)) {
       group = { y, parts: [] };
       groups.push(group);
     }
     group.parts.push(it);
   }
-
-  groups.sort((a, b) => b.y - a.y);
 
   return groups
     .map((g) => {

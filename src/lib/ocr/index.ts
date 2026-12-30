@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { ocrSettings, providerKeys } from "@/db/schema";
 import type { ProviderType } from "@/lib/providers/catalog";
 import { log } from "@/lib/log";
+import { getQuotaExceeded } from "@/lib/usage/quota";
+import type { OcrText } from "./rasterize";
 import { loadMistralKey, ocrWithMistral } from "./mistral";
 import { ocrWithVision } from "./vision-llm";
 import { ocrWithTesseract } from "./tesseract";
@@ -31,6 +33,8 @@ export type OcrResult = {
   engine: OcrEngine;
   /** Vrai si on a dû retomber sur Tesseract faute de meilleure voie configurée. */
   degraded: boolean;
+  /** Vrai si seules les premières pages ont été lues (le texte le dit aussi). */
+  partial: boolean;
 };
 
 export type OcrPlan = {
@@ -130,6 +134,16 @@ export async function planOcr(userId: string): Promise<OcrPlan> {
   return { engine: "tesseract", degraded: true };
 }
 
+function toResult(
+  { text, notice }: OcrText,
+  engine: OcrEngine,
+  degraded: boolean
+): OcrResult {
+  // L'avis seul ne compte pas comme du texte : rien de lu reste un échec.
+  const partial = !!text && !!notice;
+  return { text: partial ? `${notice}\n\n${text}` : text, engine, degraded, partial };
+}
+
 /** Renvoie le texte OCR (Markdown) d'un PDF selon le plan, avec repli robuste. */
 export async function ocrPdf(
   userId: string,
@@ -138,26 +152,21 @@ export async function ocrPdf(
   const plan = await planOcr(userId);
 
   try {
-    if (plan.engine === "mistral") {
+    // Plafond atteint : pas d'appel payant, mais la pièce reste lisible.
+    if (plan.engine !== "tesseract" && (await getQuotaExceeded(userId))) {
+      plan.degraded = true;
+    } else if (plan.engine === "mistral") {
       const apiKey = await loadMistralKey(userId);
       if (apiKey) {
-        return {
-          text: await ocrWithMistral(apiKey, buffer),
-          engine: "mistral",
-          degraded: false,
-        };
+        const text = await ocrWithMistral(apiKey, buffer);
+        return toResult({ text, notice: null }, "mistral", false);
       }
     } else if (plan.engine === "vision" && plan.providerKeyId && plan.modelId) {
-      return {
-        text: await ocrWithVision(
-          userId,
-          buffer,
-          plan.providerKeyId,
-          plan.modelId
-        ),
-        engine: "vision",
-        degraded: false,
-      };
+      return toResult(
+        await ocrWithVision(userId, buffer, plan.providerKeyId, plan.modelId),
+        "vision",
+        false
+      );
     }
   } catch (err) {
     // Moteur préféré configuré mais en échec (quota, réseau, modèle non
@@ -165,11 +174,9 @@ export async function ocrPdf(
     log.warn("ocr", `${plan.engine} OCR failed, falling back to Tesseract`, {
       error: err instanceof Error ? err.message : err,
     });
-    const text = await ocrWithTesseract(buffer);
-    return { text, engine: "tesseract", degraded: true };
+    plan.degraded = true;
   }
 
   // Voie par défaut / repli souverain.
-  const text = await ocrWithTesseract(buffer);
-  return { text, engine: "tesseract", degraded: plan.degraded };
+  return toResult(await ocrWithTesseract(buffer), "tesseract", plan.degraded);
 }

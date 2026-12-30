@@ -39,3 +39,13 @@ export const connectorKeys = pgTable(
 
 export type ConnectorKey = typeof connectorKeys.$inferSelect;
 export type NewConnectorKey = typeof connectorKeys.$inferInsert;
+
+/** Ce que l'interface en affiche, sans les secrets chiffrés. */
+export type ConnectorKeyView = Pick<
+  ConnectorKey,
+  | "id"
+  | "type"
+  | "label"
+  | "isActive"
+  | "lastTestStatus"
+>;

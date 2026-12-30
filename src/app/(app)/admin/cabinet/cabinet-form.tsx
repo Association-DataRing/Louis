@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import type { CabinetSettings } from "@/db/schema";
 import { updateCabinetSettings, type ActionResult } from "./actions";
 
@@ -23,7 +24,9 @@ export function CabinetForm({
   );
 
   return (
-    <form action={formAction} className="space-y-8">
+    <form
+      {...submitForm((fd) => startTransition(() => formAction(fd)))}
+      className="space-y-8">
       <section className="space-y-2">
         <Label htmlFor="name">{t("nameLabel")}</Label>
         <Input
@@ -82,6 +85,22 @@ export function CabinetForm({
           {t("codeExecutionLabel")}
         </Label>
         <p className="text-xs text-muted-foreground">{t("codeExecutionHelp")}</p>
+      </section>
+
+      <section className="space-y-2">
+        <Label htmlFor="retentionDays">{t("retentionLabel")}</Label>
+        <Input
+          id="retentionDays"
+          name="retentionDays"
+          type="number"
+          min={1}
+          max={36500}
+          step={1}
+          defaultValue={initial?.retentionDays ?? ""}
+          placeholder={t("retentionPlaceholder")}
+          className="max-w-40"
+        />
+        <p className="text-xs text-muted-foreground">{t("retentionHelp")}</p>
       </section>
 
       {state?.ok === false && (

@@ -23,7 +23,7 @@ export default async function AdminAuditPage({
 
   const page = Math.max(0, Number.parseInt(sp.page ?? "0", 10) || 0);
   const action = sp.action && sp.action !== "all" ? sp.action : null;
-  const from = sp.from ? new Date(sp.from) : null;
+  const from = sp.from ? new Date(`${sp.from}T00:00:00`) : null;
   const to = sp.to ? new Date(`${sp.to}T23:59:59`) : null;
 
   const conds = [];

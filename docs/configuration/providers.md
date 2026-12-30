@@ -25,11 +25,10 @@ stockage.
 - **Source** : https://console.mistral.ai/
 - **Souveraineté** : 🇫🇷 France
 - **Utilisé pour** : chat + **embeddings RAG** (`mistral-embed`)
-- **Note importante** : Mistral est le seul provider qui fournit aussi les
-  embeddings nécessaires au RAG en v0.1. Sans clé Mistral active, la
-  recherche sémantique dans vos documents est désactivée (le chat avec
-  documents fonctionne via injection system-prompt comme fallback, mais
-  c'est limité aux petits volumes).
+- **Note importante** : par défaut, la recherche dans vos documents passe par
+  les embeddings de Mistral. Pour vous en passer, voir
+  [Tout garder en local](#tout-garder-en-local). Sans l'un ni l'autre, seuls
+  les documents joints à la conversation sont lus.
 
 ### Scaleway Generative APIs
 
@@ -74,6 +73,9 @@ Dans **Paramètres > Providers**, renseigner l'URL de base :
 - **vLLM** auto-hébergé : `https://votre-serveur/v1`
 - **llama.cpp** server : `http://localhost:8080/v1`
 
+Si Louis tourne dans Docker, remplacez `localhost` par `host.docker.internal` :
+dans le conteneur, `localhost` désigne le conteneur lui-même.
+
 Le badge dépend de l'URL : « Local » si elle vise la machine ou le réseau
 interne, « À vérifier » sinon (une API distante peut être hébergée hors UE).
 
@@ -97,3 +99,34 @@ modèles auto-hébergés (Albert, Ollama, openai_compatible) sont comptés à 0
 
 La rotation est transparente — les conversations en cours qui réfèrent à
 cette clé continuent de fonctionner (la clé est rechargée à chaque appel).
+
+## Tout garder en local
+
+Trois étapes envoient du contenu à un modèle. Pour que rien ne sorte de votre
+infrastructure, les trois doivent être locales.
+
+1. **Recherche dans les documents (embeddings)**, dans le `.env` :
+
+   ```bash
+   LOUIS_EMBEDDING_BASE_URL=http://host.docker.internal:11434/v1
+   LOUIS_EMBEDDING_MODEL=bge-m3
+   LOUIS_EMBEDDING_API_KEY=
+   ```
+
+   Puis `ollama pull bge-m3` et `docker compose -f docker-compose.prod.yml up -d`.
+   Le modèle doit produire des vecteurs de 1024 dimensions. Dès que l'URL est
+   renseignée, Mistral n'est plus appelé pour les embeddings.
+2. **Chat** : une clé « Endpoint OpenAI-compatible » vers votre serveur local.
+3. **PDF scannés** : dans **Paramètres > OCR**, choisissez Tesseract ou un modèle
+   de vision local. En mode automatique, une clé Mistral, OpenRouter, OpenAI ou
+   Anthropic active suffit pour que les pages partent chez ce provider.
+
+Sous Linux, Ollama n'écoute que sur `127.0.0.1` : lancez-le avec
+`OLLAMA_HOST=0.0.0.0` pour que Docker puisse le joindre, et fermez le port 11434
+au reste du réseau, car Ollama n'a pas d'authentification. Un pare-feu comme `ufw`
+bloque aussi les conteneurs : autorisez leur plage d'adresses, par exemple
+`sudo ufw allow from 172.16.0.0/12 to any port 11434 proto tcp`.
+
+**Après un changement de modèle**, les documents déjà indexés sont marqués « à
+réindexer ». Chaque utilisateur clique sur **Documents > Indexer > Indexer les
+nouveaux documents** ; l'historique des conversations de projet suit.

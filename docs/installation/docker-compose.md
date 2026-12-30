@@ -6,8 +6,8 @@ Parcours recommandé pour une première installation et pour le développement.
 
 - **Docker + Docker Compose** ≥ v2 (`docker compose version`)
 - **Node.js ≥ 24** (`node -v`)
-- Au moins **une clé API d'un provider IA**. Mistral est recommandé en v0.1
-  car il fournit aussi les embeddings nécessaires au RAG.
+- Au moins **une clé API d'un provider IA**. Avec Mistral, la même clé sert au
+  chat et à la recherche dans les documents.
 
 ## Étapes
 
@@ -57,7 +57,7 @@ Quatre points à vérifier :
 
 ## Étapes suivantes
 
-1. **Settings → Providers** : ajoutez une clé Mistral (active le RAG)
+1. **Settings → Providers** : ajoutez une clé Mistral (chat et recherche), ou un [modèle local](../configuration/providers.md#tout-garder-en-local)
 2. **Settings → Connecteurs** (optionnel) : PISTE et/ou Pappers
 3. **Documents** : uploadez un PDF ou DOCX
 4. **Conversations** : posez une question, joignez le document
@@ -70,6 +70,9 @@ Pour un déploiement production avec image Docker construite localement :
 docker build -t louis:prod .
 docker run --rm -p 3000:3000 --env-file .env.prod louis:prod
 ```
+
+Derrière un proxy HTTPS, définir `AUTH_URL=https://votre-domaine` dans
+`.env.prod`, sinon le cookie de session n'est pas `Secure`.
 
 L'image bundle Next.js en mode `standalone` (~250 MB final). Pointer les
 services externes (Postgres managé, Redis managé, S3, Gotenberg) via les
@@ -93,8 +96,9 @@ Vous n'avez pas encore ajouté de clé provider IA. Allez sur
 
 ### RAG inactif (search_documents absent du chat)
 
-Le RAG requiert une clé Mistral active (utilisée pour les embeddings).
-Allez sur **Settings → Providers** et ajoutez votre clé Mistral.
+La recherche requiert un document indexé et un modèle d'embedding : une clé
+Mistral active (**Settings → Providers**) ou un
+[modèle local](../configuration/providers.md#tout-garder-en-local).
 
 ### LibreOffice / Gotenberg
 

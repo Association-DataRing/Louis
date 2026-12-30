@@ -30,70 +30,52 @@ export function useSmoothText(
   const { cps = 90, done = false } = options;
   const [displayed, setDisplayed] = useState(text);
   const displayedRef = useRef(text);
-  const targetRef = useRef(text);
-  const doneRef = useRef(done);
+  const lastFrameRef = useRef<number | null>(null);
 
-  // Sync refs avec les props via un effect séparé. Le rAF perpétuel
-  // lit ces refs et déclenche le setState quand un delta est à afficher,
-  // de manière asynchrone — pas de cascade render.
+  // La boucle ne tourne que tant qu'il reste du texte à afficher, et repart au
+  // prochain changement de `text`. Elle ne doit jamais tourner à vide : un long
+  // fil en monte une par message.
   useEffect(() => {
-    targetRef.current = text;
-    doneRef.current = done;
-  }, [text, done]);
+    if (displayedRef.current === text) return;
+    let rafId: number;
 
-  useEffect(() => {
-    let rafId: number | null = null;
-    let lastFrame: number | null = null;
+    const show = (next: string) => {
+      displayedRef.current = next;
+      setDisplayed(next);
+    };
 
     const tick = (now: number) => {
-      const target = targetRef.current;
       const current = displayedRef.current;
 
-      // Cas reset : nouvelle cible plus courte ou divergente (regenerate,
-      // edit message). On saute directement à la cible — pas de rewind
-      // visuel.
-      if (
-        target.length < current.length ||
-        !target.startsWith(current)
-      ) {
-        displayedRef.current = target;
-        setDisplayed(target);
-        lastFrame = now;
-        rafId = requestAnimationFrame(tick);
+      // Stream fini, ou nouvelle cible plus courte ou divergente (regenerate,
+      // edit message) : on saute directement à la cible, pas de rewind visuel.
+      if (done || !text.startsWith(current)) {
+        show(text);
+        lastFrameRef.current = null;
         return;
       }
 
-      // Stream marqué fini : flush le reste d'un coup.
-      if (doneRef.current && target.length > current.length) {
-        displayedRef.current = target;
-        setDisplayed(target);
-        lastFrame = now;
-        rafId = requestAnimationFrame(tick);
+      const remaining = text.length - current.length;
+      const dt = Math.max(0, now - (lastFrameRef.current ?? now));
+      // Débit normal proportionnel au dt + accélération automatique
+      // si le buffer enfle (rafale réseau), sinon le texte déjà
+      // arrivé prendrait des secondes à finir de s'afficher.
+      const baseChars = Math.max(1, Math.round((cps * dt) / 1000));
+      const catchupFactor = Math.min(8, Math.ceil(remaining / 40));
+      const chars = Math.min(remaining, baseChars * catchupFactor);
+      show(text.slice(0, current.length + chars));
+
+      if (chars === remaining) {
+        lastFrameRef.current = null;
         return;
       }
-
-      const remaining = target.length - current.length;
-      if (remaining > 0) {
-        const dt = Math.max(0, now - (lastFrame ?? now));
-        // Débit normal proportionnel au dt + accélération automatique
-        // si le buffer enfle (rafale réseau) — sinon le texte déjà
-        // arrivé prendrait des secondes à finir de s'afficher.
-        const baseChars = Math.max(1, Math.round((cps * dt) / 1000));
-        const catchupFactor = Math.min(8, Math.ceil(remaining / 40));
-        const chars = Math.min(remaining, baseChars * catchupFactor);
-        const next = target.slice(0, current.length + chars);
-        displayedRef.current = next;
-        setDisplayed(next);
-      }
-      lastFrame = now;
+      lastFrameRef.current = now;
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-    };
-  }, [cps]);
+    return () => cancelAnimationFrame(rafId);
+  }, [text, done, cps]);
 
   return displayed;
 }

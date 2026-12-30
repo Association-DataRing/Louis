@@ -15,7 +15,18 @@ export default async function McpPage() {
   const userId = session.user.id;
 
   const servers = await db
-    .select()
+    // Colonnes listées une à une : ces lignes partent au navigateur, les secrets
+    // chiffrés n'ont rien à y faire.
+    .select({
+      id: mcpServers.id,
+      label: mcpServers.label,
+      transport: mcpServers.transport,
+      url: mcpServers.url,
+      isActive: mcpServers.isActive,
+      toolsJson: mcpServers.toolsJson,
+      lastSyncedAt: mcpServers.lastSyncedAt,
+      lastSyncError: mcpServers.lastSyncError,
+    })
     .from(mcpServers)
     .where(eq(mcpServers.userId, userId))
     .orderBy(desc(mcpServers.createdAt));

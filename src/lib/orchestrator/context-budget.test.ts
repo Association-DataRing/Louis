@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import type { ModelMessage } from "ai";
 import {
+  applyContextBudget,
   resolveContextBudgetTokens,
   estimateMessagesTokens,
   trimMessages,
@@ -110,5 +111,20 @@ describe("trimMessages: sanitization des paires tool", () => {
     ];
     // Sous budget → no-op, la paire reste.
     expect(trimMessages(msgs, 100_000)).toBe(msgs);
+  });
+});
+
+describe("applyContextBudget", () => {
+  it("un gros document joint est réduit sans effacer l'historique", () => {
+    const history: ModelMessage[] = [
+      { role: "user", content: "première question" },
+      { role: "assistant", content: "première réponse" },
+      { role: "user", content: "D".repeat(450_000) },
+      { role: "user", content: "question" },
+    ];
+    const out = applyContextBudget(history);
+    expect(out).toHaveLength(4);
+    expect(out[0].content).toBe("première question");
+    expect(estimateMessagesTokens(out)).toBeLessThanOrEqual(100_000);
   });
 });

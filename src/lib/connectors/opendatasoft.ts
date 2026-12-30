@@ -3,7 +3,6 @@ import { toolError, toolOk, type ToolResult } from "@/lib/tools/result";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 type ODSSearchOptions = {
-  q?: string;
   where?: string;
   orderBy?: string;
   limit?: number;
@@ -13,6 +12,14 @@ type ODSResult = {
   total_count: number;
   results: Record<string, unknown>[];
 };
+
+/**
+ * Chaîne ODSQL entre guillemets. L'API plein texte n'a pas d'échappement
+ * fiable : guillemets et barres obliques sont remplacés par des espaces.
+ */
+export function odsText(value: string): string {
+  return `"${value.replace(/["\\]/g, " ").trim()}"`;
+}
 
 /**
  * Client générique pour les instances OpenDataSoft Explore v2.1.
@@ -28,7 +35,6 @@ export async function odsSearch(
   const url = new URL(
     `${baseUrl}/api/explore/v2.1/catalog/datasets/${datasetId}/records`
   );
-  if (opts.q) url.searchParams.set("q", opts.q);
   if (opts.where) url.searchParams.set("where", opts.where);
   if (opts.orderBy) url.searchParams.set("order_by", opts.orderBy);
   url.searchParams.set("limit", String(opts.limit ?? 10));

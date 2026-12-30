@@ -94,6 +94,40 @@ async function extractPdf(buffer: Buffer): Promise<string> {
   return pdfToMarkdown(buffer);
 }
 
+const MAX_DOCX_INFLATED = 300 * 1024 * 1024;
+
+/**
+ * Un .docx est un zip : 25 Mo peuvent en décompresser des milliers et faire
+ * tomber le serveur de tout le cabinet. À refuser à l'envoi, car l'aperçu et
+ * l'éditeur décompressent aussi le fichier.
+ */
+export async function isDocxBomb(
+  buffer: Buffer,
+  maxInflated = MAX_DOCX_INFLATED
+): Promise<boolean> {
+  const { default: JSZip } = await import("jszip");
+  const zip = await JSZip.loadAsync(buffer).catch(() => null);
+  if (!zip) return false; // pas un zip : l'extraction le signalera
+  let inflated = 0;
+  for (const file of Object.values(zip.files)) {
+    // Octets réellement décompressés : la taille déclarée peut mentir.
+    const tooBig = await new Promise<boolean>((resolve) => {
+      const stream = file.nodeStream();
+      stream
+        .on("data", (chunk: Buffer) => {
+          inflated += chunk.length;
+          if (inflated <= maxInflated) return;
+          stream.pause();
+          resolve(true);
+        })
+        .on("end", () => resolve(false))
+        .on("error", () => resolve(false)); // archive abîmée : idem
+    });
+    if (tooBig) return true;
+  }
+  return false;
+}
+
 async function extractDocx(buffer: Buffer): Promise<string> {
   const mod = await import("mammoth");
   const mammoth = (mod.default ?? mod) as typeof import("mammoth");

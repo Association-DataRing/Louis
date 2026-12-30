@@ -2,7 +2,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { generateText, stepCountIs, tool } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { finalStep } from "./default";
+import { concludeAtLastStep, finalStep } from "./default";
 
 /** Corps de la requête envoyée au dernier pas d'une boucle de 2 pas. */
 async function lastRequest(endpointAndModel: string) {
@@ -69,5 +69,45 @@ describe("finalStep", () => {
     const body = await lastRequest("http://localhost:11434/v1 qwen3");
     expect(body.tools).toHaveLength(1);
     expect(body.tool_choice).toBe("none");
+  });
+});
+
+describe("concludeAtLastStep", () => {
+  const history = [
+    { role: "system" as const, content: "cache" },
+    { role: "user" as const, content: "question" },
+  ];
+
+  it("laisse les pas précédents libres", () => {
+    const step = concludeAtLastStep({ maxSteps: 3, endpointAndModel: "m", system: "S" });
+    expect(step({ stepNumber: 1, messages: history })).toEqual({});
+  });
+
+  it("demande de conclure dans le système, sans message user après un outil", () => {
+    const step = concludeAtLastStep({ maxSteps: 3, endpointAndModel: "m", system: "S" });
+    const last = step({ stepNumber: 2, messages: history });
+    expect(last).toMatchObject({
+      toolChoice: "none",
+      system: expect.stringMatching(/^S\n\nBUDGET D'OUTILS ÉPUISÉ/),
+    });
+    expect(last).not.toHaveProperty("messages");
+  });
+
+  it("ne dit rien à un agent qui n'a droit qu'à un pas (relecteur)", () => {
+    const step = concludeAtLastStep({ maxSteps: 1, endpointAndModel: "m", system: "S" });
+    expect(step({ stepNumber: 0, messages: history })).toEqual({
+      toolChoice: "none",
+    });
+  });
+
+  it("garde le système en cache en tête (Anthropic)", () => {
+    const step = concludeAtLastStep({
+      maxSteps: 2,
+      endpointAndModel: "m",
+      system: undefined,
+    });
+    const { messages } = step({ stepNumber: 1, messages: history });
+    expect(messages?.map((m) => m.role)).toEqual(["system", "system", "user"]);
+    expect(messages?.[0]).toBe(history[0]);
   });
 });

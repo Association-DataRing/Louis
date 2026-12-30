@@ -2,8 +2,10 @@ import {
   streamText,
   stepCountIs,
   convertToModelMessages,
+  type ModelMessage,
   type ToolSet,
 } from "ai";
+import { capToolName } from "@/lib/mcp/tool-name";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
 import { instrumentTools } from "@/lib/observability/tools";
 import { withApprovalGates } from "@/lib/ai/approval";
@@ -16,6 +18,8 @@ import {
 } from "../untrusted";
 import { applyContextBudget } from "../context-budget";
 import { applyCachedSystem } from "../provider-tuning";
+import { modelIdOf } from "@/lib/usage/record";
+import { meterUsage } from "./usage-meter";
 import type {
   AgentContext,
   AgentDefinition,
@@ -59,7 +63,7 @@ export function filterTools(
   allowlist: string[] | null | undefined
 ): ToolSet {
   if (!allowlist || allowlist.length === 0) return tools;
-  const allowed = new Set(allowlist);
+  const allowed = new Set(allowlist.map(capToolName));
   return Object.fromEntries(
     Object.entries(tools).filter(([name]) => allowed.has(name))
   ) as ToolSet;
@@ -78,12 +82,15 @@ export function filterTools(
 export function composeSystem(
   factory: string,
   def: AgentDefinition,
-  ctx: AgentContext
+  ctx: AgentContext,
+  hasTools = false
 ): string {
   const base = def.systemPrompt ?? factory;
   const parts: string[] = [base];
   if (ctx.systemPromptExtras) parts.push(ctx.systemPromptExtras);
-  if (hasUntrustedContext(ctx)) parts.push(UNTRUSTED_CONTEXT_POLICY);
+  // Un résultat d'outil est lui aussi du contenu tiers : la politique vaut dès
+  // qu'il y a des outils, même sans document joint.
+  if (hasTools || hasUntrustedContext(ctx)) parts.push(UNTRUSTED_CONTEXT_POLICY);
   return parts.join("\n\n");
 }
 
@@ -104,6 +111,55 @@ export function finalStep(endpointAndModel: string): {
     : { toolChoice: "none" };
 }
 
+const CONCLUDE_NOTE =
+  "BUDGET D'OUTILS ÉPUISÉ : tu ne peux plus appeler d'outil. Réponds maintenant avec ce que tu as déjà obtenu, et dis clairement ce que tu n'as pas pu vérifier.";
+
+/**
+ * prepareStep commun à tous les agents : au dernier pas autorisé, on interdit
+ * les outils et on demande de conclure. Sans lui, un agent encore en pleine
+ * recherche à son dernier pas rendait une réponse vide.
+ *
+ * La consigne va dans le système, jamais dans un message `user` après un
+ * résultat d'outil : l'API Mistral refuse cet enchaînement.
+ */
+export function concludeAtLastStep(opts: {
+  maxSteps: number;
+  endpointAndModel: string;
+  system: string | undefined;
+}) {
+  return ({
+    stepNumber,
+    messages,
+  }: {
+    stepNumber: number;
+    messages: ModelMessage[];
+  }): {
+    toolChoice?: "none";
+    activeTools?: [];
+    system?: string;
+    messages?: ModelMessage[];
+  } => {
+    if (stepNumber < opts.maxSteps - 1) return {};
+    const final = finalStep(opts.endpointAndModel);
+    // Un seul pas en tout (relecteur) : rien n'a été cherché, rien à conclure.
+    if (stepNumber === 0) return final;
+    return {
+      ...final,
+      // Système en cache (Anthropic, cf. applyCachedSystem) : il est le premier
+      // message, on ajoute la consigne juste après pour garder le cache.
+      ...(opts.system === undefined
+        ? {
+            messages: [
+              messages[0],
+              { role: "system" as const, content: CONCLUDE_NOTE },
+              ...messages.slice(1),
+            ],
+          }
+        : { system: `${opts.system}\n\n${CONCLUDE_NOTE}` }),
+    };
+  };
+}
+
 /**
  * runDefaultAgent — rôle « default-chat ». Reproduit le comportement
  * historique de /api/chat : système prompt FR, outils connecteurs + MCP,
@@ -119,10 +175,15 @@ export async function runDefaultAgent(
   const key = await loadProviderKey(ctx.userId, def.providerKeyId);
   const model = await modelFromKey(key, def.modelOverride);
   const modelMessages = applyContextBudget(
-    injectUntrustedContext(await convertToModelMessages(ctx.messages), ctx)
+    injectUntrustedContext(
+      // Un Stop pendant un outil laisse un appel sans résultat : sans cette
+      // option, le SDK refuse ensuite tous les messages de la conversation.
+      await convertToModelMessages(ctx.messages, {
+        ignoreIncompleteToolCalls: true,
+      }),
+      ctx
+    )
   );
-
-  const system = composeSystem(DEFAULT_CHAT_SYSTEM_PROMPT, def, ctx);
 
   const { scope, hideDocumentaryRag } = await resolveAgentRag(
     ctx,
@@ -151,11 +212,21 @@ export async function runDefaultAgent(
     tools = { ...tools, ...ctx.extraTools };
   }
 
+  const hasTools = Object.keys(tools).length > 0;
   const cached = applyCachedSystem({
     keyType: key.type,
-    system,
+    system: composeSystem(DEFAULT_CHAT_SYSTEM_PROMPT, def, ctx, hasTools),
     messages: modelMessages,
-    hasTools: Object.keys(tools).length > 0,
+    hasTools,
+  });
+  const modelId = modelIdOf(model);
+  const maxSteps = ctx.maxStepsOverride ?? 8;
+
+  const meter = meterUsage(ctx, modelId, cached.system);
+  const conclude = concludeAtLastStep({
+    maxSteps,
+    endpointAndModel: `${key.baseUrl ?? ""} ${modelId}`,
+    system: cached.system,
   });
 
   const stream = streamText({
@@ -168,14 +239,15 @@ export async function runDefaultAgent(
     // laissait aucune marge et coupait le modèle en plein milieu. Au dernier
     // pas autorisé, on retire les outils pour forcer une vraie conclusion
     // plutôt qu'un appel d'outil tronqué.
-    stopWhen: stepCountIs(ctx.maxStepsOverride ?? 8),
-    prepareStep: ({ stepNumber }) =>
-      stepNumber >= (ctx.maxStepsOverride ?? 8) - 1
-        ? finalStep(`${key.baseUrl ?? ""} ${def.modelOverride ?? ""}`)
-        : {},
+    stopWhen: stepCountIs(maxSteps),
+    prepareStep: (step) => {
+      meter.stepStarts(step.messages);
+      return conclude(step);
+    },
+    ...meter.callbacks,
     temperature: def.temperature ?? undefined,
     abortSignal: ctx.abortSignal,
   });
 
-  return { kind: "stream", stream };
+  return { kind: "stream", stream, modelId };
 }

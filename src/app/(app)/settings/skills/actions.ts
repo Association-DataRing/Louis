@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -34,17 +35,6 @@ export async function listSkills(): Promise<Skill[]> {
     .orderBy(asc(skills.name));
 }
 
-/**
- * Helper utilisé par le détecteur côté /api/chat. Sans auto-seed —
- * retourne [] si l'utilisateur n'a rien créé.
- */
-export async function getEnabledSkills(userId: string): Promise<Skill[]> {
-  return await db
-    .select()
-    .from(skills)
-    .where(and(eq(skills.userId, userId), eq(skills.enabled, true)));
-}
-
 export async function toggleSkill(
   skillId: string,
   enabled: boolean
@@ -73,11 +63,12 @@ export async function createSkill(
   data: z.infer<typeof upsertSchema>
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = upsertSchema.safeParse(data);
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   const slug = deriveSlug(parsed.data.name);
-  if (!slug) return { ok: false, error: "Nom invalide." };
+  if (!slug) return { ok: false, error: t("invalidName") };
 
   const existing = await db
     .select({ id: skills.id })
@@ -85,7 +76,7 @@ export async function createSkill(
     .where(and(eq(skills.userId, userId), eq(skills.slug, slug)))
     .limit(1);
   if (existing.length > 0) {
-    return { ok: false, error: "Une compétence avec ce nom existe déjà." };
+    return { ok: false, error: t("skillNameTaken") };
   }
 
   await db.insert(skills).values({
@@ -108,8 +99,9 @@ export async function updateSkill(
   data: z.infer<typeof upsertSchema>
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = upsertSchema.safeParse(data);
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   await db
     .update(skills)
@@ -151,8 +143,9 @@ export async function importSkillTemplate(
   presetSlug: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const preset = SKILL_PRESETS.find((s) => s.slug === presetSlug);
-  if (!preset) return { ok: false, error: "Modèle inconnu." };
+  if (!preset) return { ok: false, error: t("skillTemplateNotFound") };
 
   const existing = await db
     .select({ id: skills.id })
@@ -162,7 +155,7 @@ export async function importSkillTemplate(
   if (existing.length > 0) {
     return {
       ok: false,
-      error: "Vous avez déjà une compétence avec ce slug. Renommez-la avant d'importer.",
+      error: t("skillSlugTaken"),
     };
   }
 

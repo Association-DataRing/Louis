@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import {
@@ -55,6 +55,9 @@ type Props = {
   onReplace?: (documentId: string) => void;
   /** Pilote l'animation de sortie : le parent démonte après l'anim. */
   closing?: boolean;
+  /** Tenue à vrai tant que des modifications ne sont pas enregistrées : le
+   * parent demande confirmation avant de démonter le panneau. */
+  dirtyRef: RefObject<boolean>;
 };
 
 export function DocPanel({
@@ -63,6 +66,7 @@ export function DocPanel({
   onClose,
   onReplace,
   closing,
+  dirtyRef,
 }: Props) {
   const t = useTranslations("chat");
   const [doc, setDoc] = useState<DocPreview | null>(null);
@@ -78,6 +82,29 @@ export function DocPanel({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const editorRef = useRef<DocEditorHandle>(null);
+
+  // Modifications non enregistrées : prévenir aussi quand on quitte la page,
+  // par un lien de l'application ou en fermant l'onglet.
+  useEffect(() => {
+    dirtyRef.current = dirty;
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    const onLinkClick = (e: MouseEvent) => {
+      const link = (e.target as Element | null)?.closest?.("a[href]");
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (link.hasAttribute("target") || link.hasAttribute("download")) return;
+      if (window.confirm(t("docPanel.confirmDiscard"))) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      dirtyRef.current = false;
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onLinkClick, true);
+    };
+  }, [dirty, dirtyRef, t]);
 
   // PDF : bascule entre l'aperçu visuel fidèle (PdfView) et le Markdown
   // canonique (ce que l'IA voit réellement). Une citation cliquée ouvre sur
@@ -143,7 +170,7 @@ export function DocPanel({
 
   return (
     <aside
-      className={`flex h-full shrink-0 flex-col border-l border-border bg-card/40 w-[520px] lg:w-[640px] xl:w-[760px] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:bg-background ${
+      className={`flex h-full shrink-0 flex-col border-l border-border bg-card/40 w-3/5 max-w-[760px] max-lg:fixed max-lg:inset-0 max-lg:z-50 max-lg:w-full max-lg:max-w-none max-lg:bg-background ${
         closing
           ? "motion-safe:animate-out motion-safe:fade-out-0 motion-safe:slide-out-to-right-6 motion-safe:duration-200"
           : "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-300 motion-safe:ease-out"
@@ -272,13 +299,21 @@ export function DocPanel({
           </div>
         )}
 
-        {/* Édition WYSIWYG (.docx). */}
-        {!loading && !error && doc && editing && (
-          <DocEditor
-            ref={editorRef}
-            documentId={documentId}
-            onDirtyChange={setDirty}
-          />
+        {/* Édition WYSIWYG (.docx). Masquée, pas démontée, pendant l'aperçu
+            tant qu'elle porte des modifications non enregistrées. */}
+        {!loading && !error && isDocx && (editing || dirty) && (
+          <div className={editing ? "contents" : "hidden"}>
+            <DocEditor
+              ref={editorRef}
+              documentId={documentId}
+              onDirtyChange={setDirty}
+            />
+          </div>
+        )}
+        {dirty && !editing && (
+          <p className="shrink-0 border-b border-border bg-muted px-4 py-2 text-xs text-foreground">
+            {t("docPanel.previewUnsaved")}
+          </p>
         )}
 
         {/* Aperçu fidèle. */}

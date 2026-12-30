@@ -77,7 +77,7 @@ laisse la création du compte à l'assistant navigateur `/setup`.
 |---|---|---|
 | `LOUIS_DIR` / `--dir` | `./louis` | dossier d'installation |
 | `LOUIS_PORT` / `--port` | `3000` | port HTTP local |
-| `LOUIS_VERSION` / `--tag` | `latest` | tag d'image (ex. `v0.2.0`) |
+| `LOUIS_VERSION` / `--tag` | `latest` | version de Louis (ex. `0.3.0`, le `v` initial est accepté) |
 | `LOUIS_REPO_RAW` / `--repo-raw` | repo officiel | base raw GitHub (fork, miroir) |
 | `LOUIS_ADMIN_NAME` | — | nom de l'administrateur (mode `--yes`) |
 | `LOUIS_ADMIN_EMAIL` | — | e-mail de l'administrateur (mode `--yes`) |
@@ -87,7 +87,7 @@ laisse la création du compte à l'assistant navigateur `/setup`.
 | `LOUIS_PROVIDER_BASE_URL` | — | base URL (Scaleway / OVH / endpoint compatible) |
 
 ```bash
-npx -y github:Association-DataRing/Louis#installer --port 8080 --tag v0.2.0
+npx -y github:Association-DataRing/Louis#installer --port 8080 --tag 0.3.0
 ```
 
 Liste complète : `npx -y github:Association-DataRing/Louis#installer --help`.
@@ -111,21 +111,73 @@ cd louis && ./update.sh          # macOS / Linux
 cd louis; .\update.ps1           # Windows
 ```
 
+Si Windows refuse d'exécuter le script :
+`powershell -ExecutionPolicy Bypass -File .\update.ps1`.
+
+Le script relance l'installeur : il lui faut Node.js et Internet. Il télécharge
+l'image, puis le `docker-compose.prod.yml` de la même version. S'il remplace le
+vôtre, l'ancien est gardé à côté (`docker-compose.prod.yml.<date>.bak`) :
+reportez-y vos modifications éventuelles, puis relancez
+`docker compose -f docker-compose.prod.yml up -d`.
+
+> **Instance installée en version 0.3.0 ou plus ancienne** : son `update.sh` ne met pas à jour le
+> compose. Relancez une fois la commande d'installation, dans le dossier d'où
+> vous l'aviez lancée (ou avec `--dir`). Les suivantes passeront par le script.
+
+Pour choisir une version, et y rester jusqu'à nouvel ordre :
+
+```bash
+./update.sh --tag 0.3.0       # --tag latest pour suivre à nouveau la dernière
+```
+
+Revenir à la version 0.3.0 ou à une plus ancienne est refusé : leur mise à jour du
+schéma effacerait les données ajoutées depuis. Restaurez plutôt une
+[sauvegarde](../admin/backups.md).
+
 Dans tous les cas, le service `migrate` ré-applique le schéma (idempotent)
 avant le redémarrage de l'app — pas d'étape manuelle. Vos données (base,
 documents) et vos secrets (`.env`) sont préservés.
 
 ## Sauvegarde
 
-Le fichier `louis/.env` contient `ENCRYPTION_KEY`, qui chiffre les clés API
-stockées : **sa perte rend ces clés irrécupérables**. Sauvegardez-le avec vos
-données (cf. [Sauvegarde et restauration](../admin/backups.md) pour la base).
+L'installeur dépose `backup.sh` et `restore.sh` dans le dossier. Ils couvrent la
+base, les documents et le `.env` : voir
+[Sauvegarde et restauration](../admin/backups.md).
+
+Le fichier `louis/.env` contient `ENCRYPTION_KEY`, qui chiffre les documents et
+les clés API : **sa perte les rend illisibles**.
 
 ## Accès distant
 
 Seul le port de l'app est exposé. Pour servir Louis en HTTPS sur un domaine,
 placez un reverse proxy TLS devant (Caddy, Nginx, Traefik) — voir les
-exemples de la page [bare-metal](./bare-metal.md).
+exemples de la page [bare-metal](./bare-metal.md). Déclarez ensuite l'adresse
+publique, sinon le cookie de session n'est pas `Secure` :
+
+```bash
+cd louis
+echo "AUTH_URL=https://louis.cabinet.fr" >> .env
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Une fois `AUTH_URL` en HTTPS, connectez-vous uniquement par cette adresse. Chacun
+devra se reconnecter une fois.
+
+Pour la surveillance, `/api/ready` répond 200 seulement si la base et Redis
+répondent. `/api/health` ne teste que l'app.
+
+## « Louis est déjà installé sur cette machine »
+
+L'installeur s'arrête s'il trouve une base Louis sans le `.env` qui va avec. Des
+secrets neufs rendraient cette base inaccessible. Le nom du dossier sert de nom
+d'instance : deux dossiers `louis` désignent la même.
+
+- **Mettre à jour** : relancez avec `--dir` et le dossier d'origine, affiché dans
+  le message.
+- **`.env` perdu** : remettez celui de votre sauvegarde dans le dossier, puis
+  relancez.
+- **Seconde instance** : choisissez un autre nom de dossier.
+- **Repartir de zéro** : supprimez les données, ci-dessous.
 
 ## Désinstallation
 
@@ -133,4 +185,11 @@ exemples de la page [bare-metal](./bare-metal.md).
 cd louis
 docker compose -f docker-compose.prod.yml down          # stop
 docker compose -f docker-compose.prod.yml down -v       # stop + données (irréversible)
+```
+
+Si le dossier n'existe plus, pour une instance nommée `louis` (irréversible) :
+
+```bash
+docker ps -aq --filter label=com.docker.compose.project=louis | xargs docker rm -f
+docker volume ls -q --filter label=com.docker.compose.project=louis | xargs docker volume rm
 ```

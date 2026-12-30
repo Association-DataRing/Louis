@@ -7,11 +7,8 @@ import Redis from "ioredis";
  * exploser le démarrage si Redis n'est pas joignable. `lazyConnect: true`
  * évite les warnings au build (le module est chargé pendant `next build`).
  *
- * En cas d'indisponibilité Redis, les opérations rate-limit retombent en
- * mode "fail-open" (allow) — voir `src/lib/rate-limit.ts`. Les opérations
- * critiques (login lockout) restent fail-open également : un déni causé
- * par une panne d'infra serait plus dommageable que le risque résiduel
- * pendant une fenêtre courte.
+ * En cas d'indisponibilité Redis, le rate-limit compte en mémoire, avec les
+ * mêmes plafonds (cf. `src/lib/rate-limit.ts`).
  */
 
 declare global {
@@ -36,7 +33,7 @@ export function getRedis(): Redis {
     // connexion. La promesse est conservée pour que getRedisReady() puisse
     // attendre l'établissement au lieu d'échouer sur le premier appel.
     // L'erreur est avalée : la reconnexion automatique d'ioredis prend le
-    // relais et le fail-open du rate-limit couvre l'intervalle.
+    // relais et le compteur en mémoire du rate-limit couvre l'intervalle.
     globalThis.__louisRedisConnect = globalThis.__louisRedis
       .connect()
       .catch(() => {});

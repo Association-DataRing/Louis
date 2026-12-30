@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { auth } from "@/auth";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { LouisLogo } from "@/components/louis-logo";
 import { instanceIsFresh } from "@/lib/setup/status";
 import { SetupWizard } from "./setup-wizard";
 
-export const metadata: Metadata = {
-  title: "Installation — Louis",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("setup");
+  return { title: t("documentTitle") };
+}
 
 // La détection « instance fraîche » interroge la base à CHAQUE requête —
 // sans ça, Next prérend la page en statique au build et le verrou /setup
@@ -27,6 +30,7 @@ export const dynamic = "force-dynamic";
  *  - sinon → verrouillé (login ou dashboard).
  */
 export default async function SetupPage() {
+  const t = await getTranslations("setup");
   let initialStep: "account" | "provider" = "account";
 
   if (!(await instanceIsFresh())) {
@@ -44,11 +48,12 @@ export default async function SetupPage() {
 
   return (
     <main className="flex min-h-dvh flex-col px-6 py-8 sm:px-10">
-      <header className="mx-auto w-full max-w-xl">
+      <header className="mx-auto flex w-full max-w-xl items-center justify-between">
         <span className="inline-flex items-center gap-2">
           <LouisLogo className="size-6 text-primary" />
           <span className="font-heading text-lg tracking-tight">Louis</span>
         </span>
+        <LanguageSwitcher />
       </header>
 
       <div className="mx-auto flex w-full max-w-xl flex-1 items-center py-12">
@@ -56,8 +61,7 @@ export default async function SetupPage() {
       </div>
 
       <footer className="mx-auto w-full max-w-xl text-xs text-muted-foreground">
-        Souverain par conception — vos données et vos clés restent sur cette
-        instance.
+        {t("footer")}
       </footer>
     </main>
   );

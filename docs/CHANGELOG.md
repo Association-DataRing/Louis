@@ -7,6 +7,171 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié] — Pré-launch publique
 
+### 2026-12-30 : comptes, partage et sécurité
+
+- **Aperçu Word** : un fichier .docx piégé pouvait exécuter du script dans la
+  session de la personne qui l'ouvrait. Mise à jour recommandée à tous.
+- **Connexion** : des essais faits par un inconnu ne bloquent plus un utilisateur
+  sur un navigateur qu'il a déjà utilisé. Seuls les échecs comptent. Sans Redis,
+  les plafonds sont comptés en mémoire au lieu de disparaître.
+- **2FA** : secrets chiffrés en base, remplacement impossible sans désactivation
+  préalable, réinitialisation par un administrateur (auditée).
+- **Mot de passe réinitialisé par un administrateur** : ferme les sessions
+  ouvertes du compte.
+- **Suppression d'un compte** : refusée tant qu'il partage des données, avec un
+  écran de transfert. Ses fichiers sont effacés du stockage.
+- **Dernier administrateur** : ne peut plus être désactivé, rétrogradé ou
+  supprimé, même par deux actions simultanées.
+- **Projets partagés** : un collaborateur ne peut plus en sortir le document d'un
+  autre. Le dossier d'un projet ne se supprime plus avant le projet.
+- **Adresses saisies** (fournisseur, serveur MCP) : le contrôle porte sur
+  l'adresse réellement jointe, redirections comprises.
+- **Connexion** : un cabinet entier derrière une même adresse partageait dix
+  connexions par quart d'heure. Seuls les échecs sont maintenant comptés.
+- **Documents** : supprimer ou déplacer un document ne touche plus la version
+  rangée dans un autre dossier, ni celle d'un collègue. Ses versions du même
+  dossier le suivent. Un sous-dossier supprimé rend ses pièces au dossier parent.
+  Deux enregistrements simultanés ne reçoivent plus le même numéro de version.
+- **Équipes d'agents** : douze agents au plus par équipe.
+- **Codes 2FA et codes de secours** : chacun ne sert qu'une fois, même envoyé
+  deux fois en même temps, y compris pour désactiver la 2FA.
+- **Export du journal d'audit** : au-delà de 100 000 lignes, il est refusé avec
+  une explication, au lieu d'être tronqué sans prévenir.
+- **Outils MCP** : un nom trop long pour OpenAI est raccourci. Les noms complets
+  déjà enregistrés restent valables.
+- **Chiffrement des anciens documents** : une coupure du script ne peut plus
+  rendre un document illisible.
+- **Réindexation** : un document modifié dans l'éditeur est réindexé, l'ancienne
+  version n'est retirée qu'après une indexation réussie. Comptée dans
+  `RATE_LIMIT_UPLOAD_PER_HOUR`.
+- **Journal d'audit** : ajout et retrait de collaborateur, transferts, accès d'un
+  administrateur à un projet dont il n'est pas membre.
+- **Conservation des conversations** : durée réglable dans `/admin/cabinet`.
+
+- **Journaux** : une panne de la base n'y écrit plus le texte des documents, des
+  questions ou des réponses.
+- **Quota** : les modèles OpenRouter à prix variable (`openrouter/auto`) faisaient
+  baisser la consommation. Leur coût est maintenant inconnu, donc non compté.
+- **PDF piégé** : un fichier aux centaines de milliers de fragments ne bloque plus
+  le serveur.
+- **Recherche** : les documents indexés en 0.3.0 avec un modèle local restent
+  trouvables après la mise à jour, sans réindexation.
+- **Installeur** : le registre donné par `LOUIS_IMAGE` est gardé dans le `.env`.
+
+### 2026-12-30 : interface
+
+- **Chat** : le panneau de document prend 60 % de la largeur au plus. Sur un
+  portable, il ne laissait que 264 px à la conversation.
+- **Chat** : l'équipe d'agents, les pièces jointes et le texte en cours de saisie
+  sont conservés d'un tour à l'autre et au rechargement.
+- **Chat** : modifier une question, relancer ou arrêter une réponse ne scinde
+  plus la conversation. Les erreurs (plafond, session expirée, trop de messages)
+  sont expliquées.
+- **Documents** : confirmation avant de perdre une modification non enregistrée ;
+  les longs PDF s'ouvrent page par page et défilent jusqu'au passage cité.
+- **Recherche** : la barre latérale, la palette et le sélecteur de documents
+  cherchent dans tout l'historique, plus seulement dans les 50 derniers éléments.
+- **Accessibilité** : contrastes relevés, blocs de code lisibles en thème clair,
+  cartes de fournisseur utilisables au clavier.
+- **Formulaires** : une saisie refusée (clé d'API, compte, workflow) n'est plus
+  effacée.
+- **Anglais** : installation, dates et erreurs les plus courantes traduites.
+
+### 2026-12-30 : installation, mises à jour et sauvegardes
+
+- **Sauvegarde** : `backup.sh` et `restore.sh`, livrés par l'installeur, couvrent
+  la base, les documents et le `.env`, chiffrés. L'ancien script ne marchait pas
+  sur l'installation Docker.
+- **Mise à jour** : `update.sh` et `update.ps1` récupèrent aussi le compose de la
+  version visée et s'arrêtent en cas d'échec. Instances 0.3.0 et antérieures :
+  relancer une fois la commande d'installation, dans le dossier d'origine.
+- **Version** : `--tag` accepte `v0.3.0` ou `0.3.0` et s'applique aussi en mise à
+  jour. Revenir à la 0.3.0 ou avant est refusé, car cela effacerait des données.
+- **Installeur** : s'arrête si Louis est déjà installé dans un autre dossier, au
+  lieu de casser l'instance. Il attend que la base réponde avant d'annoncer la fin.
+- **HTTPS** : `AUTH_URL=https://…` dans le `.env` rend le cookie de session
+  `Secure`. Chacun devra se reconnecter une fois.
+- **Réglages** : limites de requêtes, budget de contexte, mémoire, OCR hors ligne
+  et `CRON_SECRET` du `.env` arrivent enfin à l'application.
+- **Purge des conversations** : appelée chaque jour par le service `cron` si
+  `CRON_SECRET` et une durée sont définis.
+- **Exploitation** : journaux Docker limités, mémoire de Gotenberg plafonnée,
+  index ajoutés sur l'audit, les conversations et les analyses.
+- **Publication** : tests avant toute image, `latest` réservé à la plus haute
+  version stable, droits du jeton CI réduits.
+
+### 2026-12-30 : réponses justes
+
+- **BODACC** : la recherche ignorait le nom demandé et rendait les dernières
+  annonces de France. Elle porte maintenant sur le nom ou le SIREN, et le filtre
+  par type d'avis fonctionne.
+- **BOFIP** : l'outil cherchait dans les circulaires. Il interroge maintenant la
+  doctrine en vigueur publiée par le ministère, et lit une publication entière
+  par sa référence BOI.
+- **Régénérer** : garde les documents joints, et l'ancienne réponse reste en
+  place tant que la nouvelle n'est pas complète.
+- **Analyse tabulaire** : un long document est lu en entier, par parties. Avant,
+  tout ce qui dépassait 80 000 caractères ressortait « non spécifié ».
+- **Pannes du fournisseur** : une réponse coupée n'est plus enregistrée comme
+  complète, les nouvelles tentatives se déclenchent, le vrai message s'affiche.
+- **Agents** : un agent à court d'appels d'outils conclut au lieu de rendre une
+  réponse vide.
+- **Stop pendant un outil** : ne bloque plus la conversation.
+- **Recherche documentaire** : un mot exact (n° de pourvoi, article) remonte,
+  même face à des passages plus proches par le sens.
+- **Coûts et plafonds** : comptent tous les appels, chacun au tarif de son
+  modèle, y compris les tours arrêtés, l'analyse tabulaire et l'OCR par vision,
+  et les imputent à la personne qui les déclenche. **Les montants affichés vont
+  donc augmenter**, et un plafond mensuel peut être atteint plus tôt.
+- **Judilibre et OCR** : une décision garde son dispositif ; un document numérisé
+  de plus de 50 pages signale les pages non lues.
+- **Sécurité** : un document joint ne peut plus imiter la fin de son bloc, et la
+  consigne de ne pas obéir au contenu des outils s'applique toujours.
+
+### 2026-12-30 : protection des données et des accès
+
+- **Rotation d'`ENCRYPTION_KEY`** : l'ancienne procédure rendait tous les
+  documents chiffrés illisibles. Un script re-chiffre maintenant tout sans perte.
+- **Mise à jour de la base** : refuse tout changement qui effacerait des données,
+  s'applique en une transaction et bloque le démarrage en cas d'échec. La
+  protection vaut à partir de cette version : revenir à une version antérieure
+  reste dangereux sans sauvegarde.
+- **Projets** : un collaborateur retiré n'accède plus à l'historique du projet
+  par une ancienne conversation.
+- **Connexion** : les essais de mot de passe sont limités par compte, y compris
+  hors du formulaire.
+- **Actions serveur** : trois fonctions internes acceptaient l'identifiant d'un
+  autre utilisateur depuis le navigateur. Elles n'y sont plus exposées.
+- **Suppression d'un document** : efface toutes ses versions, leurs fichiers et
+  leurs aperçus.
+- **Aperçus PDF** : chiffrés comme le document. Pour les anciens :
+  `docker compose -f docker-compose.prod.yml run --rm migrate npx tsx
+  scripts/encrypt-backfill.ts`.
+- **Installeur** : un mot de passe avec `$`, `#` ou une barre oblique inverse
+  n'est plus modifié.
+
+### 2026-12-30 : recherche documentaire en local, sans clé Mistral
+
+- **Recherche** : le texte d'une version remplacée n'est plus cité, même si la
+  nouvelle n'est pas encore indexée. La recherche dans l'historique d'un projet
+  échouait dès qu'elle trouvait un résultat.
+- **Consommation** : une réponse arrêtée en route est estimée et compte dans le
+  plafond. Plafond atteint, l'OCR passe au moteur local gratuit.
+- **Recherche** : avec un modèle d'embedding local et sans clé Mistral, les
+  documents étaient indexés mais l'IA n'avait pas l'outil pour les chercher.
+  Corrigé.
+- **Installeur** : une adresse `localhost` (Ollama détecté, embedding local) est
+  convertie en `host.docker.internal`, joignable depuis le conteneur, y compris
+  sous Linux. La mise à jour corrige celle du `.env`. Un fournisseur déjà
+  enregistré avec `localhost` est à corriger dans Paramètres > Providers.
+- **Modèle d'embedding local par défaut** : `bge-m3` (1024 dimensions) remplace
+  `nomic-embed-text` (768), refusé par la base.
+- **Changement de modèle** : les documents indexés avec l'ancien sont marqués « à
+  réindexer ». La réindexation couvre aussi les conversations de projet.
+- **Mode strict** (`LOUIS_SSRF_STRICT`) : bloque aussi les noms internes, comme
+  `host.docker.internal` ou les services Docker voisins.
+- **OCR** : la page de réglage indique à quel provider partent les PDF scannés.
+
 ### 2026-12-23 : les agents exécutent du code dans un bac à sable
 
 - **Nouvel outil `run_code`** : un agent écrit du Python pour créer un classeur

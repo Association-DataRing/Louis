@@ -15,7 +15,7 @@ import { PipelineModeBar } from "./pipeline-mode-bar";
 import { AddAgentDialog } from "./add-agent-dialog";
 import { ExecutionOrderPanel } from "./execution-order-panel";
 import { InlineRename } from "./inline-rename";
-import { listEnabledModels } from "../../settings/models/actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 import { buildToolsForUser } from "@/lib/connectors/tools";
 import { buildMcpToolsForUser } from "@/lib/mcp/tools";
 import { getAgentSourceOptions } from "@/lib/projects/scope";

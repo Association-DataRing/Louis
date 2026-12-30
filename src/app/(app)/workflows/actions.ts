@@ -3,6 +3,7 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
@@ -22,12 +23,13 @@ export async function createWorkflow(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = upsertSchema.safeParse({
     name: formData.get("name"),
     description: formData.get("description") ?? undefined,
     prompt: formData.get("prompt"),
   });
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   const [row] = await db
     .insert(workflows)
@@ -50,12 +52,13 @@ export async function updateWorkflow(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const parsed = upsertSchema.safeParse({
     name: formData.get("name"),
     description: formData.get("description") ?? undefined,
     prompt: formData.get("prompt"),
   });
-  if (!parsed.success) return { ok: false, error: "Champs invalides." };
+  if (!parsed.success) return { ok: false, error: t("invalidFields") };
 
   await db
     .update(workflows)

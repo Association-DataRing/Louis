@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import {
   PROVIDER_CATALOG,
   PROVIDER_TYPES,
@@ -56,7 +57,7 @@ export function ProviderKeyForm({
   }
 
   return (
-    <form action={handleSubmit} className="space-y-5">
+    <form {...submitForm(handleSubmit)} className="space-y-5">
       <input type="hidden" name="type" value={selected} />
       <input
         type="hidden"

@@ -76,7 +76,8 @@ projet partagé porte un badge **« Partagé »** dans `/projects`.
   `userCanAccessDocument` plutôt que par un simple filtre `userId`.
 - **Lecture et écriture partagées** : un collaborateur voit les conversations du
   projet, interroge ses documents (RAG + outils scopés), et peut déposer,
-  versionner, renommer, déplacer ou supprimer dans le périmètre partagé.
+  versionner, renommer, déplacer ou supprimer dans le périmètre partagé. Il ne
+  peut pas en sortir le document d'un autre, ni supprimer le dossier du projet.
 - **Mono-cabinet** (single-tenant). Repose sur la table `project_members` et la
   master key globale (ADR 0005 phase 1) — pas de re-chiffrement par membre.
 
@@ -123,6 +124,7 @@ par document (XChaCha20), lui-même enveloppé par la master key AES-256-GCM.
 Les embeddings ne sont plus liés à Mistral uniquement. Trois variables `.env`
 suffisent pour pointer vers n'importe quel endpoint compatible
 (`LOUIS_EMBEDDING_BASE_URL`, `LOUIS_EMBEDDING_MODEL`, `LOUIS_EMBEDDING_API_KEY`).
+Mode d'emploi : [Tout garder en local](docs/configuration/providers.md#tout-garder-en-local).
 
 ### Téléchargement de documents
 
@@ -418,6 +420,7 @@ au démarrage. Contrairement à avant, le **compte administrateur et la premièr
 clé IA se créent directement dans le terminal** (l'assistant navigateur
 `/setup` reste disponible en repli). Détails, mode non-interactif et mise à
 jour : [docs/installation/one-command.md](./docs/installation/one-command.md).
+Derrière un proxy HTTPS, définissez `AUTH_URL` ([accès distant](./docs/installation/one-command.md#accès-distant)).
 
 > Un seul prérequis : **Node.js ≥ 18** (pour lancer l'installeur). Docker, lui,
 > est installé automatiquement s'il manque ([Docker Desktop](https://docs.docker.com/get-docker/)
@@ -439,9 +442,9 @@ echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
 ```
 
-> ⚠️ La rotation de `ENCRYPTION_KEY` invalide toutes les clés provider
-> stockées. À choisir une bonne fois, et à versionner dans votre
-> gestionnaire de secrets (Vault, AWS Secrets Manager, Scaleway KMS).
+> ⚠️ `ENCRYPTION_KEY` protège vos documents et vos clés. Perdue ou remplacée à la
+> main, les documents deviennent illisibles. Pour la changer :
+> [rotation des secrets](docs/security/secret-rotation.md).
 
 **2. Lancer l'infrastructure locale**
 
@@ -527,7 +530,7 @@ Sept types de providers sont supportés :
 
 | Provider | Souveraineté | Embeddings | Note |
 |---|---|---|---|
-| **Mistral** | 🇫🇷 FR | ✅ | Recommandé. Le seul à fournir aussi les embeddings du RAG en v0.1. |
+| **Mistral** | 🇫🇷 FR | ✅ | Recommandé. La même clé sert au chat et à la recherche dans les documents. |
 | **Scaleway** | 🇫🇷 FR | — | OpenAI-compatible. |
 | **OVHcloud** | 🇫🇷 FR | — | Endpoints AI par modèle. |
 | **Albert** (Etalab) | 🇫🇷 FR | — | Modèles souverains de l'État français. |

@@ -20,3 +20,4 @@ export * from "./skills";
 export * from "./project-memories";
 export * from "./ocr-settings";
 export * from "./observability";
+export * from "./usage-events";

@@ -1,6 +1,7 @@
 import { tryDecrypt } from "@/lib/crypto";
 import type { ProviderKey } from "@/db/schema";
 import { assertSafeUrl } from "@/lib/net-guard";
+import { guardedFetch } from "@/lib/guarded-fetch";
 import { DEFAULT_MODEL, MODEL_CATALOG } from "./models";
 
 /**
@@ -153,7 +154,7 @@ async function fetchOpenAiCompat(
   // L'URL peut venir de l'installeur, qui ne la contrôle pas ; et une
   // redirection contournerait le contrôle en visant une adresse interdite.
   assertSafeUrl(url);
-  const res = await fetch(url, {
+  const res = await guardedFetch(url, {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       Accept: "application/json",

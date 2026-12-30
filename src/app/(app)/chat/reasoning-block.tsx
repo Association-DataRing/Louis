@@ -60,7 +60,7 @@ export function ReasoningBlock({
         </span>
         {!expanded && isStreaming && preview && (
           <span
-            className="reasoning-shimmer min-w-0 flex-1 truncate text-xs text-muted-foreground/70"
+            className="reasoning-shimmer min-w-0 flex-1 truncate text-xs text-muted-foreground"
             aria-hidden
           >
             {preview}
@@ -71,13 +71,13 @@ export function ReasoningBlock({
         )}
         <IconChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-muted-foreground/50 transition-transform",
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
             expanded ? "" : "-rotate-90"
           )}
         />
       </summary>
       <div className="ml-1.5 mt-1.5 border-l border-border/60 pl-3">
-        <pre className="max-w-full overflow-x-auto whitespace-pre-wrap rounded-lg bg-muted/40 px-3 py-2 font-mono text-xs leading-[1.6] text-muted-foreground/85">
+        <pre className="max-w-full overflow-x-auto whitespace-pre-wrap rounded-lg bg-muted/40 px-3 py-2 font-mono text-xs leading-[1.6] text-muted-foreground">
           {trimmed}
         </pre>
       </div>

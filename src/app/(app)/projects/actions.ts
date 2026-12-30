@@ -4,10 +4,12 @@ import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
+import { recordAudit } from "@/lib/audit";
 import {
   projects,
   projectMembers,
@@ -17,6 +19,7 @@ import {
   users,
 } from "@/db/schema";
 import { resolveProjectAccess } from "@/lib/projects/access";
+import { moveVersions } from "@/lib/document-versions";
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -30,6 +33,7 @@ export async function createProject(
   formData: FormData
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
 
   const parsed = createSchema.safeParse({
     name: formData.get("name"),
@@ -42,8 +46,8 @@ export async function createProject(
       ok: false,
       error:
         field === "description"
-          ? "La description ne peut pas dépasser 500 caractères."
-          : "Le nom du projet est requis (80 caractères max).",
+          ? t("descriptionTooLong")
+          : t("projectNameRequired"),
     };
   }
 
@@ -67,7 +71,7 @@ export async function createProject(
         )
         .limit(1);
       if (!folder) {
-        return { ok: false, error: "Dossier de stockage introuvable." };
+        return { ok: false, error: t("storageFolderNotFound") };
       }
       folderId = folder.id;
     }
@@ -150,30 +154,40 @@ export async function addProjectCollaborator(
   collaboratorUserId: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const access = await resolveProjectAccess(userId, projectId);
-  if (!access) return { ok: false, error: "Projet introuvable." };
+  if (!access) return { ok: false, error: t("projectNotFound") };
   if (!access.canManage) {
-    return { ok: false, error: "Réservé au propriétaire ou à un administrateur." };
+    return { ok: false, error: t("ownerOrAdminOnly") };
   }
   if (collaboratorUserId === access.ownerId) {
-    return { ok: false, error: "Le propriétaire a déjà accès au projet." };
+    return { ok: false, error: t("ownerAlreadyMember") };
   }
 
   const [target] = await db
-    .select({ id: users.id, isActive: users.isActive })
+    .select({ email: users.email, isActive: users.isActive })
     .from(users)
     .where(eq(users.id, collaboratorUserId))
     .limit(1);
   if (!target || !target.isActive) {
-    return { ok: false, error: "Utilisateur introuvable ou désactivé." };
+    return { ok: false, error: t("userNotFound") };
   }
 
-  await db
+  const [added] = await db
     .insert(projectMembers)
     .values({ projectId, userId: collaboratorUserId, addedBy: userId })
     .onConflictDoNothing({
       target: [projectMembers.projectId, projectMembers.userId],
+    })
+    .returning({ id: projectMembers.id });
+  if (added) {
+    await recordAudit({
+      userId,
+      action: "project.member.add",
+      target: access.projectName,
+      meta: { projectId, member: target.email },
     });
+  }
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
@@ -189,20 +203,35 @@ export async function removeProjectCollaborator(
   collaboratorUserId: string
 ): Promise<ActionResult> {
   const userId = await requireUserId();
+  const t = await getTranslations("errors.actions");
   const access = await resolveProjectAccess(userId, projectId);
-  if (!access) return { ok: false, error: "Projet introuvable." };
+  if (!access) return { ok: false, error: t("projectNotFound") };
   if (!access.canManage) {
-    return { ok: false, error: "Réservé au propriétaire ou à un administrateur." };
+    return { ok: false, error: t("ownerOrAdminOnly") };
   }
 
-  await db
+  const [removed] = await db
     .delete(projectMembers)
     .where(
       and(
         eq(projectMembers.projectId, projectId),
         eq(projectMembers.userId, collaboratorUserId)
       )
-    );
+    )
+    .returning({ id: projectMembers.id });
+  if (removed) {
+    const [member] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, collaboratorUserId))
+      .limit(1);
+    await recordAudit({
+      userId,
+      action: "project.member.remove",
+      target: access.projectName,
+      meta: { projectId, member: member?.email },
+    });
+  }
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
@@ -215,6 +244,7 @@ export async function moveConversationToProject(
   projectId: string | null
 ): Promise<void> {
   const userId = await requireUserId();
+  if (projectId && !(await resolveProjectAccess(userId, projectId))) return;
   await db
     .update(conversations)
     .set({ projectId, updatedAt: new Date() })
@@ -252,10 +282,13 @@ export async function moveDocumentToProject(
     folderId = proj.folderId;
   }
 
-  await db
-    .update(documents)
-    .set({ projectId, folderId })
-    .where(and(eq(documents.id, documentId), eq(documents.userId, userId)));
+  const [own] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.userId, userId)))
+    .limit(1);
+  if (!own) return;
+  await moveVersions(userId, documentId, { projectId, folderId });
   revalidatePath("/documents");
   revalidatePath("/projects");
   if (projectId) revalidatePath(`/projects/${projectId}`);

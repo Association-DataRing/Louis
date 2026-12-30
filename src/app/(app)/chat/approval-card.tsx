@@ -31,8 +31,9 @@ export function ApprovalCard({
 }) {
   const t = useTranslations("chat");
   const [state, setState] = useState<
-    "pending" | "sending" | "approved" | "denied"
+    "pending" | "sending" | "approved" | "denied" | "expired"
   >("pending");
+  const [error, setError] = useState<string | null>(null);
   const meta = toolMeta(data.toolName);
   const code = (data.input as { code?: unknown } | null | undefined)?.code;
   const inputPreview =
@@ -44,19 +45,31 @@ export function ApprovalCard({
 
   async function respond(approved: boolean) {
     setState("sending");
+    setError(null);
     try {
-      await fetch("/api/chat/approval", {
+      const res = await fetch("/api/chat/approval", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approvalId: data.approvalId, approved }),
       });
-      setState(approved ? "approved" : "denied");
+      if (!res.ok) {
+        setError(
+          t(res.status === 401 ? "approval.sessionExpired" : "approval.failed")
+        );
+        setState("pending");
+        return;
+      }
+      // `resolved: false` : la demande avait déjà expiré, rien n'a été approuvé.
+      const { resolved } = (await res.json()) as { resolved: boolean };
+      setState(!resolved ? "expired" : approved ? "approved" : "denied");
     } catch {
+      setError(t("approval.failed"));
       setState("pending");
     }
   }
 
-  const resolved = state === "approved" || state === "denied";
+  const resolved =
+    state === "approved" || state === "denied" || state === "expired";
   const actionable = isLive && !resolved;
 
   return (
@@ -89,7 +102,8 @@ export function ApprovalCard({
             <code className="rounded bg-muted px-1 py-px text-[11px]">
               {data.toolName}
             </code>
-            {state === "pending" && !isLive && t("approval.expired")}
+            {(state === "expired" || (state === "pending" && !isLive)) &&
+              t("approval.expired")}
           </p>
           {inputPreview && (
             <details className="mt-1.5">
@@ -100,6 +114,11 @@ export function ApprovalCard({
                 {inputPreview}
               </pre>
             </details>
+          )}
+          {actionable && error && (
+            <p role="alert" className="mt-1.5 text-xs text-destructive">
+              {error}
+            </p>
           )}
           {actionable && (
             <div className="mt-2.5 flex items-center gap-2">

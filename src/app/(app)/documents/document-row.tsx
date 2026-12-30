@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   IconDots,
   IconDownload,
@@ -23,6 +23,7 @@ import {
   IconDatabase,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
@@ -44,16 +45,37 @@ import {
 } from "./actions";
 import { moveDocumentToProject } from "../projects/actions";
 
+/** Ce que la liste affiche d'un document, sans son contenu ni ses clés. */
+export type DocumentListItem = Pick<
+  Document,
+  | "id"
+  | "filename"
+  | "contentType"
+  | "sizeBytes"
+  | "version"
+  | "parentDocumentId"
+  | "projectId"
+  | "folderId"
+  | "extractionStatus"
+  | "extractionError"
+  | "createdAt"
+> & {
+  /** Longueur du texte extrait, null s'il est absent ou chiffré. */
+  textLength: number | null;
+};
+
 type Props = {
-  entry: Document;
+  entry: DocumentListItem;
   projects?: { id: string; name: string }[];
   folders?: DocumentFolder[];
   /** Older revisions (v1, v2…) of the same family, oldest first. */
-  versions?: Document[];
+  versions?: DocumentListItem[];
   /** Nombre de chunks RAG indexés (transparence RAG). */
   chunkCount?: number;
-  /** L'utilisateur a-t-il une clé Mistral active (requise pour embedder) ? */
-  hasMistralKey?: boolean;
+  /** Indexé avec un autre modèle d'embedding que celui en vigueur. */
+  staleIndex?: boolean;
+  /** Un backend d'embedding est-il disponible (endpoint local ou clé Mistral) ? */
+  canEmbed?: boolean;
 };
 
 export function DocumentRow({
@@ -62,10 +84,12 @@ export function DocumentRow({
   folders = [],
   versions = [],
   chunkCount = 0,
-  hasMistralKey = false,
+  staleIndex = false,
+  canEmbed = false,
 }: Props) {
   const router = useRouter();
   const t = useTranslations("documents.row");
+  const formatLocale = formatLocales[useLocale() as Locale];
   const [pending, startTransition] = useTransition();
   const replaceRef = useRef<HTMLInputElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -126,6 +150,8 @@ export function DocumentRow({
         toast.error(t("toastNoMistralKey"));
       } else if (r.reason === "no_text") {
         toast.error(t("toastNoText"));
+      } else if (r.reason === "rate_limited") {
+        toast.error(t("toastRateLimited"));
       } else {
         toast.error(t("toastIndexFailed"));
       }
@@ -168,7 +194,15 @@ export function DocumentRow({
           )}
           {entry.extractionStatus !== "failed" &&
             hasText &&
-            (indexed ? (
+            (indexed && staleIndex && canEmbed ? (
+              <Badge
+                variant="outline"
+                className="shrink-0 text-[10px] text-warning border-warning/40"
+                title={t("staleIndexHint")}
+              >
+                {t("staleIndex")}
+              </Badge>
+            ) : indexed ? (
               <Badge
                 variant="outline"
                 className="shrink-0 text-[10px] gap-1 text-success border-success/40"
@@ -176,7 +210,7 @@ export function DocumentRow({
                 <IconDatabase className="size-2.5" />
                 {t("indexed", { count: chunkCount })}
               </Badge>
-            ) : !hasMistralKey ? (
+            ) : !canEmbed ? (
               <Badge
                 variant="outline"
                 className="shrink-0 text-[10px] text-warning border-warning/40"
@@ -201,12 +235,12 @@ export function DocumentRow({
         </div>
         <div className="text-xs text-muted-foreground mt-0.5">
           {formatBytes(entry.sizeBytes)} ·{" "}
-          {new Date(entry.createdAt).toLocaleDateString("fr-FR")}
-          {entry.extractedText && (
+          {new Date(entry.createdAt).toLocaleDateString(formatLocale)}
+          {!!entry.textLength && (
             <>
               {" · "}
               {t("charCount", {
-                count: Math.round(entry.extractedText.length / 1000),
+                count: Math.round(entry.textLength / 1000),
               })}
             </>
           )}
@@ -405,7 +439,7 @@ export function DocumentRow({
                     </Badge>
                     <span className="truncate">{v.filename}</span>
                     <span className="text-[10px]">
-                      {new Date(v.createdAt).toLocaleDateString("fr-FR")}
+                      {new Date(v.createdAt).toLocaleDateString(formatLocale)}
                     </span>
                     <span className="ml-auto shrink-0">
                       <VersionDiffButton

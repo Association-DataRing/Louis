@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getLocale, getTranslations } from "next-intl/server";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
 import { agentRuns, conversations, messages } from "@/db/schema";
@@ -58,6 +60,13 @@ export async function togglePinConversation(id: string): Promise<void> {
 
 const editContentSchema = z.string().trim().min(1).max(10_000);
 
+/** Codes traduits côté client (`chat.actionErrors`). */
+type ActionError =
+  | "invalidContent"
+  | "conversationNotFound"
+  | "messageNotFound"
+  | "notEditable";
+
 /**
  * Édite le contenu d'un message utilisateur ET supprime tous les messages
  * postérieurs dans la même conversation. Sert au pattern « edit & retry »
@@ -71,11 +80,13 @@ export async function editUserMessageAndTrim(
   conversationId: string,
   messageId: string,
   newContent: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: ActionError }> {
   const userId = await requireUserId();
   const parsed = editContentSchema.safeParse(newContent);
-  if (!parsed.success) {
-    return { ok: false, error: "Contenu invalide (1–10 000 caractères)." };
+  if (!parsed.success) return { ok: false, error: "invalidContent" };
+  // Un id de l'AI SDK (message jamais enregistré) ferait lever Postgres.
+  if (!z.uuid().safeParse(messageId).success) {
+    return { ok: false, error: "messageNotFound" };
   }
 
   const [conv] = await db
@@ -88,7 +99,7 @@ export async function editUserMessageAndTrim(
       )
     )
     .limit(1);
-  if (!conv) return { ok: false, error: "Conversation introuvable." };
+  if (!conv) return { ok: false, error: "conversationNotFound" };
 
   const [target] = await db
     .select({
@@ -101,10 +112,10 @@ export async function editUserMessageAndTrim(
     .where(eq(messages.id, messageId))
     .limit(1);
   if (!target || target.conversationId !== conversationId) {
-    return { ok: false, error: "Message introuvable." };
+    return { ok: false, error: "messageNotFound" };
   }
   if (target.role !== "user") {
-    return { ok: false, error: "Seuls les messages utilisateur sont éditables." };
+    return { ok: false, error: "notEditable" };
   }
 
   // Transaction : élagage + édition doivent être atomiques. Sans ça, un crash
@@ -155,21 +166,23 @@ export async function editUserMessageAndTrim(
  *    conv a été rechargée depuis la DB (vrais IDs). Pendant la session
  *    courante les IDs côté client viennent de l'AI SDK et ne matchent pas →
  *    on retombe alors sur `upToCount`.
- *  - `upToCount` : nombre de messages (depuis le début) à recopier. Fallback
- *    robuste, basé sur la position dans le fil.
+ *  - `questionId` : id en base de la question du tour, connu dès l'envoi. La
+ *    coupe se fait après sa réponse. Une réponse arrêtée reste à l'écran sans
+ *    être en base, donc compter les messages affichés ne suffit pas.
+ *  - `upToCount` : nombre de messages (depuis le début) à recopier, en dernier
+ *    recours.
  *  - sans option : fork complet de la conversation.
  *
- * Fork « léger » : seuls role + content (+ modelId) sont copiés. Les parts
- * (tool calls, reasoning), pièces jointes et compteurs de tokens ne sont pas
- * dupliqués — le texte reste, le contexte envoyé au LLM aussi. Projet, clé
+ * Les compteurs de tokens ne sont pas copiés (la dépense n'a eu lieu qu'une
+ * fois), le reste l'est : une réponse peut n'être qu'un document. Projet, clé
  * provider et modèle de la conversation sont conservés pour rester dans le
  * même contexte de travail. Les `createdAt` d'origine sont préservés pour
  * garantir l'ordre du fil dans le fork.
  */
 export async function forkConversation(
   sourceId: string,
-  options?: { upToMessageId?: string; upToCount?: number }
-): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  options?: { upToMessageId?: string; questionId?: string; upToCount?: number }
+): Promise<{ ok: true; id: string } | { ok: false; error: ActionError }> {
   const userId = await requireUserId();
 
   const [source] = await db
@@ -178,19 +191,22 @@ export async function forkConversation(
       projectId: conversations.projectId,
       providerKeyId: conversations.providerKeyId,
       modelId: conversations.modelId,
+      pipelineId: conversations.pipelineId,
     })
     .from(conversations)
     .where(
       and(eq(conversations.id, sourceId), eq(conversations.userId, userId))
     )
     .limit(1);
-  if (!source) return { ok: false, error: "Conversation introuvable." };
+  if (!source) return { ok: false, error: "conversationNotFound" };
 
   const all = await db
     .select({
       id: messages.id,
       role: messages.role,
       content: messages.content,
+      parts: messages.parts,
+      metadata: messages.metadata,
       modelId: messages.modelId,
       createdAt: messages.createdAt,
     })
@@ -199,13 +215,13 @@ export async function forkConversation(
     .orderBy(asc(messages.createdAt));
 
   // Combien de messages recopier, depuis le début du fil.
-  let cut = all.length;
-  if (options?.upToMessageId) {
-    const idx = all.findIndex((m) => m.id === options.upToMessageId);
-    if (idx >= 0) cut = idx + 1;
-    else if (typeof options.upToCount === "number") cut = options.upToCount;
-  } else if (typeof options?.upToCount === "number") {
-    cut = options.upToCount;
+  let cut = options?.upToCount ?? all.length;
+  const target = all.findIndex((m) => m.id === options?.upToMessageId);
+  const question = all.findIndex((m) => m.id === options?.questionId);
+  if (target >= 0) cut = target + 1;
+  else if (question >= 0) {
+    const next = all.findIndex((m, i) => i > question && m.role === "user");
+    cut = next >= 0 ? next : all.length;
   }
   cut = Math.max(0, Math.min(cut, all.length));
   const slice = all.slice(0, cut);
@@ -221,6 +237,7 @@ export async function forkConversation(
         projectId: source.projectId,
         providerKeyId: source.providerKeyId,
         modelId: source.modelId,
+        pipelineId: source.pipelineId,
         title,
       })
       .returning({ id: conversations.id });
@@ -231,6 +248,8 @@ export async function forkConversation(
           conversationId: created.id,
           role: m.role,
           content: m.content,
+          parts: m.parts,
+          metadata: m.metadata,
           modelId: m.modelId,
           createdAt: m.createdAt,
         }))
@@ -400,7 +419,9 @@ export async function exportConversationMarkdown(
     .where(eq(messages.conversationId, id))
     .orderBy(asc(messages.createdAt));
 
-  const dateStr = new Date(conv.createdAt).toLocaleDateString("fr-FR", {
+  const t = await getTranslations("print");
+  const formatLocale = formatLocales[(await getLocale()) as Locale];
+  const dateStr = new Date(conv.createdAt).toLocaleDateString(formatLocale, {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -409,13 +430,13 @@ export async function exportConversationMarkdown(
   const lines: string[] = [
     `# ${conv.title}`,
     "",
-    `_Conversation Louis · créée le ${dateStr}_`,
+    `_Louis · ${t("createdOn", { date: dateStr })}_`,
     "",
     "---",
     "",
   ];
   for (const r of rows) {
-    const label = r.role === "user" ? "**Vous**" : "**Louis**";
+    const label = `**${t(r.role === "user" ? "roles.you" : "roles.assistant")}**`;
     lines.push(`### ${label}`);
     lines.push("");
     lines.push(r.content);

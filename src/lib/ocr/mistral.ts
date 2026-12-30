@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { providerKeys } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
+import { OCR_TIMEOUT_MS } from "./rasterize";
 
 /**
  * OCR souverain via Mistral OCR (déjà intégré comme provider). Renvoie du
@@ -43,6 +44,7 @@ export async function ocrWithMistral(
   const dataUrl = `data:application/pdf;base64,${buffer.toString("base64")}`;
   const res = await fetch(OCR_ENDPOINT, {
     method: "POST",
+    signal: AbortSignal.timeout(OCR_TIMEOUT_MS),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,

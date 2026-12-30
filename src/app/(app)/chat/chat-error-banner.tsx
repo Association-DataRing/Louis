@@ -8,89 +8,11 @@ import {
   IconExternalLink,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
+import { parseError } from "./parse-chat-error";
 
 interface ChatErrorBannerProps {
   error: Error;
   onRetry?: () => void;
-}
-
-interface ParsedError {
-  /** Clé du sous-namespace `errors` (titre/description/hint résolus chez le consommateur). */
-  key: string;
-  hintHref?: string;
-  /** Message brut du provider — utilisé comme description pour le cas générique. */
-  rawMessage?: string;
-}
-
-/**
- * Mappe les erreurs courantes AI SDK / provider vers une clé i18n
- * actionnable. Fallback générique si pattern non reconnu.
- *
- * Codes Mistral récurrents :
- * - 3505 service_tier_capacity_exceeded
- * - 429 rate_limit_exceeded
- *
- * Codes OpenAI / Anthropic :
- * - 401 invalid_api_key
- * - 429 rate_limit_exceeded
- * - 529 overloaded
- */
-function parseError(err: Error): ParsedError {
-  const msg = err.message || "";
-
-  // Mistral capacity / rate limit
-  if (
-    /service.?tier.?capacity/i.test(msg) ||
-    /3505/.test(msg)
-  ) {
-    return { key: "saturated", hintHref: "/settings/providers" };
-  }
-
-  // Rate limit générique
-  if (/rate.?limit|429/i.test(msg) || /quota/i.test(msg)) {
-    return { key: "rateLimit", hintHref: "/settings/providers" };
-  }
-
-  // Clé invalide
-  if (/api.?key|401|unauthor/i.test(msg)) {
-    return { key: "invalidKey", hintHref: "/settings/providers" };
-  }
-
-  // Modèle introuvable / non-supporté
-  if (/model.?not.?found|invalid.?model/i.test(msg)) {
-    return { key: "modelNotFound" };
-  }
-
-  // Overload (Anthropic 529)
-  if (/overload|529/i.test(msg)) {
-    return { key: "overload" };
-  }
-
-  // No output (stream vide)
-  if (/no.?output.?generated/i.test(msg)) {
-    return { key: "noOutput" };
-  }
-
-  // OpenAI Responses API : mismatch entre function_call et function_call_output
-  // dans l'historique envoyé. Le tour précédent a été interrompu pendant
-  // un tool call ou la sérialisation des messages a perdu un function_call.
-  if (/No tool call found for function call output/i.test(msg)) {
-    return { key: "incoherentHistory", hintHref: "/chat" };
-  }
-
-  // Erreur générique OpenRouter (le provider downstream a échoué sans
-  // détail spécifique). On reste explicite sur le diagnostic.
-  if (/Provider returned error/i.test(msg)) {
-    return { key: "providerRefused", hintHref: "/settings/models" };
-  }
-
-  // Network / timeout côté client.
-  if (/network|fetch failed|ECONNRESET|ETIMEDOUT|timeout/i.test(msg)) {
-    return { key: "network" };
-  }
-
-  // Fallback générique
-  return { key: "generic", rawMessage: msg || undefined };
 }
 
 export function ChatErrorBanner({ error, onRetry }: ChatErrorBannerProps) {

@@ -17,6 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import { createProject } from "./actions";
 
 export type FolderNode = {
@@ -69,7 +70,7 @@ export function AddProjectDialog({ folders }: { folders: FolderNode[] }) {
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
 
-        <form action={handleSubmit} className="space-y-4">
+        <form {...submitForm(handleSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="name">{t("nameLabel")}</Label>
             <Input

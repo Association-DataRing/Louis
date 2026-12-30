@@ -148,7 +148,7 @@ export const PROVIDER_CATALOG: Record<ProviderType, ProviderMeta> = {
     authStyle: "bearer",
     baseUrlPlaceholder: "http://localhost:11434/v1",
     baseUrlHelp:
-      "Endpoint OpenAI-compatible (Ollama, vLLM, llama.cpp, LiteLLM, etc.).",
+      "Endpoint OpenAI-compatible (Ollama, vLLM, llama.cpp, LiteLLM, etc.). Si Louis tourne dans Docker, remplacez localhost par host.docker.internal.",
     logo: "/logos/providers/openai_compatible.svg",
     accent: "linear-gradient(135deg, #3F3F46 0%, #18181B 100%)",
     logoTint: "#A1A1AA",

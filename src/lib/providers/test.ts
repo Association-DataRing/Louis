@@ -1,3 +1,4 @@
+import { guardedFetch } from "@/lib/guarded-fetch";
 import { PROVIDER_CATALOG, type ProviderType } from "./catalog";
 
 export type TestStatus = "ok" | "auth_error" | "network_error" | "skipped";
@@ -26,7 +27,7 @@ export async function testProvider(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
 
-    const res = await fetch(`${base.replace(/\/$/, "")}/models`, {
+    const res = await guardedFetch(`${base.replace(/\/$/, "")}/models`, {
       method: "GET",
       headers,
       signal: controller.signal,

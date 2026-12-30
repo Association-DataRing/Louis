@@ -1,20 +1,35 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { after } from "next/server";
+import { and, eq, inArray, isNotNull, not, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/permissions";
 import { db } from "@/db";
-import { documents, documentFolders, documentChunks } from "@/db/schema";
-import { deleteObject } from "@/lib/storage";
+import {
+  documents,
+  documentFolders,
+  documentChunks,
+  projects,
+} from "@/db/schema";
+import { deleteDocumentFiles } from "@/lib/document-files";
+import { deleteVersions, moveVersions } from "@/lib/document-versions";
 import { recordAudit } from "@/lib/audit";
-import { reindexDocument, type ReindexResult } from "@/lib/rag/index-document";
+import { rateLimit } from "@/lib/rate-limit";
+import { isStaleEmbedding } from "@/lib/rag/embed";
+import {
+  isLatestVersion,
+  reindexDocument,
+  type ReindexResult,
+} from "@/lib/rag/index-document";
+import { reindexUserMessages } from "@/lib/rag/message-search";
 import { diffLines, collapseDiff, type DisplayOp } from "@/lib/diff/line-diff";
 import { decryptDocumentText } from "@/lib/document-crypto";
 import {
   userCanAccessDocument,
   userCanAccessFolder,
 } from "@/lib/projects/access";
+import { buildChildrenMap, collectSubtree } from "@/lib/projects/scope";
 
 export async function deleteDocument(id: string): Promise<void> {
   const userId = await requireUserId();
@@ -24,51 +39,64 @@ export async function deleteDocument(id: string): Promise<void> {
   // périmètre du projet, plus par le seul propriétaire du document.
   if (!(await userCanAccessDocument(userId, id))) return;
 
-  const [doc] = await db
-    .select({ storageKey: documents.storageKey, filename: documents.filename })
-    .from(documents)
-    .where(eq(documents.id, id))
-    .limit(1);
-
-  if (!doc) return;
-
-  await db.delete(documents).where(eq(documents.id, id));
-
-  await deleteObject(doc.storageKey).catch(() => {
-    // Object may already be gone — DB delete is the source of truth.
-  });
+  const deleted = await deleteVersions(id);
+  if (!deleted) return;
+  await deleteDocumentFiles(deleted.removed);
 
   await recordAudit({
     userId,
     action: "doc.delete",
-    target: doc.filename,
+    target: deleted.filename,
   });
+  const { latestAgain } = deleted;
+  if (latestAgain) {
+    after(() => reindexDocument(latestAgain.userId, latestAgain.id));
+  }
 
   revalidatePath("/documents");
   revalidatePath("/chat");
 }
 
-/** R6 : réindexation RAG d'un document (recovery après ajout de clé Mistral
+/** R6 : réindexation RAG d'un document (reprise après ajout d'un backend
  * ou échec d'embedding). Idempotent — remplace les chunks existants. */
 export async function reindexDocumentAction(
   documentId: string
-): Promise<ReindexResult> {
+): Promise<ReindexResult | { ok: false; reason: "rate_limited" }> {
   const userId = await requireUserId();
+  if (!(await rateLimit("upload", userId)).allowed) {
+    return { ok: false, reason: "rate_limited" };
+  }
   const result = await reindexDocument(userId, documentId);
   revalidatePath("/documents");
   return result;
 }
 
-/** R6 : réindexe les documents de l'utilisateur.
+/** R6 : réindexe les documents de l'utilisateur, dans leur dernière version.
  * Par défaut (`onlyUnindexed: true`), ignore les documents déjà indexés
- * (qui ont au moins un chunk) — utile après ajout de clé Mistral.
- * `onlyUnindexed: false` force la ré-indexation complète (après changement
- * de modèle d'embedding). */
+ * avec le modèle d'embedding en vigueur. `onlyUnindexed: false` force la
+ * ré-indexation complète. Les conversations de projet suivent. */
 export async function reindexAllDocumentsAction(
   opts: { onlyUnindexed?: boolean } = {}
-): Promise<{ indexed: number; failed: number; noKey: boolean; skipped: number }> {
+): Promise<{
+  indexed: number;
+  failed: number;
+  noKey: boolean;
+  skipped: number;
+  messagesOk: boolean;
+  limited?: true;
+}> {
   const { onlyUnindexed = true } = opts;
   const userId = await requireUserId();
+  if (!(await rateLimit("upload", userId)).allowed) {
+    return {
+      indexed: 0,
+      failed: 0,
+      noKey: false,
+      skipped: 0,
+      messagesOk: false,
+      limited: true,
+    };
+  }
 
   const allDocs = await db
     .select({ id: documents.id })
@@ -76,6 +104,7 @@ export async function reindexAllDocumentsAction(
     .where(
       and(
         eq(documents.userId, userId),
+        isLatestVersion(),
         or(
           isNotNull(documents.extractedText),
           isNotNull(documents.encExtractedText)
@@ -91,7 +120,12 @@ export async function reindexAllDocumentsAction(
       .selectDistinct({ id: documentChunks.documentId })
       .from(documentChunks)
       .innerJoin(documents, eq(documentChunks.documentId, documents.id))
-      .where(eq(documents.userId, userId));
+      .where(
+        and(
+          eq(documents.userId, userId),
+          not(isStaleEmbedding(documentChunks.embeddingModel))
+        )
+      );
     const indexedSet = new Set(indexedRows.map((r) => r.id));
     const unindexed = allDocs.filter((d) => !indexedSet.has(d.id));
     skipped = allDocs.length - unindexed.length;
@@ -109,8 +143,11 @@ export async function reindexAllDocumentsAction(
       if (r.reason === "no_mistral_key") noKey = true;
     }
   }
+  const messagesOk = await reindexUserMessages(userId, {
+    onlyStale: onlyUnindexed,
+  });
   revalidatePath("/documents");
-  return { indexed, failed, noKey, skipped };
+  return { indexed, failed, noKey, skipped, messagesOk };
 }
 
 const folderNameSchema = z.string().trim().min(1).max(80);
@@ -168,14 +205,39 @@ export async function renameFolder(
 
 /**
  * Supprime un dossier. ON DELETE CASCADE supprime aussi les sous-dossiers ;
- * les documents qu'il contenait passent à folderId = NULL (ON DELETE SET
- * NULL) — ils remontent à la racine, jamais perdus.
+ * les documents qu'il contenait remontent d'abord au dossier parent, pour
+ * rester dans le projet qui les partage.
+ *
+ * Refusé si le dossier contient la racine d'un projet, ou l'est : le projet
+ * perdrait tous ses documents.
  */
-export async function deleteFolder(id: string): Promise<void> {
+export async function deleteFolder(id: string): Promise<{ ok: boolean }> {
   const userId = await requireUserId();
-  if (!(await userCanAccessFolder(userId, id))) return;
-  await db.delete(documentFolders).where(eq(documentFolders.id, id));
+  if (!(await userCanAccessFolder(userId, id))) return { ok: false };
+  const folders = await db
+    .select({
+      id: documentFolders.id,
+      parentFolderId: documentFolders.parentFolderId,
+    })
+    .from(documentFolders);
+  const subtree = collectSubtree(id, buildChildrenMap(folders));
+  const [rooted] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(inArray(projects.folderId, subtree))
+    .limit(1);
+  if (rooted) return { ok: false };
+
+  const folder = folders.find((f) => f.id === id);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(documents)
+      .set({ folderId: folder?.parentFolderId ?? null })
+      .where(inArray(documents.folderId, subtree));
+    await tx.delete(documentFolders).where(eq(documentFolders.id, id));
+  });
   revalidatePath("/documents");
+  return { ok: true };
 }
 
 export async function moveDocumentToFolder(
@@ -191,10 +253,9 @@ export async function moveDocumentToFolder(
     return { ok: false };
   }
 
-  await db
-    .update(documents)
-    .set({ folderId })
-    .where(eq(documents.id, documentId));
+  if (!(await moveVersions(userId, documentId, { folderId }))) {
+    return { ok: false };
+  }
 
   revalidatePath("/documents");
   return { ok: true };

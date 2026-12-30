@@ -1,4 +1,6 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, lt } from "drizzle-orm";
+import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { cabinetSettings, conversations } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
@@ -29,15 +31,18 @@ export async function POST(req: Request): Promise<Response> {
       { status: 503 }
     );
   }
-  if (req.headers.get("x-cron-secret") !== secret) {
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  const given = req.headers.get("x-cron-secret") ?? "";
+  if (!timingSafeEqual(digest(given), digest(secret))) {
     return new Response("Unauthorized", { status: 401 });
   }
 
   const redis = await getRedisReady();
   const lockKey = "cron:retention:lock";
+  const lockId = nanoid();
   let acquired = true;
   try {
-    acquired = !redis || (await redis.set(lockKey, "1", "EX", 300, "NX")) === "OK";
+    acquired = !redis || (await redis.set(lockKey, lockId, "EX", 300, "NX")) === "OK";
   } catch {
     // Redis indisponible : on continue (un seul planificateur appelle cette
     // route ; le verrou n'est qu'une protection anti-chevauchement).
@@ -89,7 +94,8 @@ export async function POST(req: Request): Promise<Response> {
     });
   } finally {
     try {
-      await redis?.del(lockKey);
+      // Le verrou d'une purge plus longue que 300 s est peut-être à une autre.
+      if ((await redis?.get(lockKey)) === lockId) await redis?.del(lockKey);
     } catch {
       // verrou expirera de toute façon (EX 300)
     }

@@ -1,12 +1,14 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  auditLog,
   projects,
   projectMembers,
   users,
   documents,
   documentFolders,
 } from "@/db/schema";
+import { recordAudit } from "@/lib/audit";
 import { buildChildrenMap, collectSubtree } from "./scope";
 
 /**
@@ -27,6 +29,7 @@ import { buildChildrenMap, collectSubtree } from "./scope";
  */
 export type ProjectAccess = {
   projectId: string;
+  projectName: string;
   ownerId: string;
   isOwner: boolean;
   isMember: boolean;
@@ -45,7 +48,7 @@ export async function resolveProjectAccess(
   projectId: string
 ): Promise<ProjectAccess | null> {
   const [project] = await db
-    .select({ ownerId: projects.userId })
+    .select({ ownerId: projects.userId, name: projects.name })
     .from(projects)
     .where(eq(projects.id, projectId))
     .limit(1);
@@ -81,12 +84,44 @@ export async function resolveProjectAccess(
 
   return {
     projectId,
+    projectName: project.name,
     ownerId: project.ownerId,
     isOwner,
     isMember,
     isAdmin,
     canManage: isOwner || isAdmin,
   };
+}
+
+/** Un même projet rouvert ou rafraîchi dans ce délai compte pour une visite. */
+const ADMIN_VISIT = sql`interval '5 minutes'`;
+
+/**
+ * Trace la consultation d'un projet par un admin qui n'en est ni propriétaire
+ * ni membre. À appeler depuis une page. Une action serveur ré-affiche la page :
+ * d'où le dédoublonnage, fait en base car rien de fiable ne la distingue d'une
+ * visite dans la requête.
+ */
+export async function auditAdminAccess(
+  userId: string,
+  { projectId, projectName, isOwner, isMember }: ProjectAccess
+): Promise<void> {
+  if (isOwner || isMember) return;
+  const action = "project.admin.access";
+  const [recent] = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.userId, userId),
+        eq(auditLog.action, action),
+        sql`${auditLog.meta}->>'projectId' = ${projectId}`,
+        sql`${auditLog.createdAt} > now() - ${ADMIN_VISIT}`
+      )
+    )
+    .limit(1);
+  if (recent) return;
+  await recordAudit({ userId, action, target: projectName, meta: { projectId } });
 }
 
 /**
@@ -114,18 +149,17 @@ export async function listAccessibleProjectIds(
 }
 
 /**
- * Un utilisateur peut accéder à un document s'il en est propriétaire, OU si le
- * document est rangé dans le périmètre (sous-arbre du dossier-racine) d'un
- * projet auquel il a accès. Sert au contrôle d'accès des routes documents
- * (preview / file) en contexte collaboratif.
+ * Projets accessibles à `userId` dont le périmètre (sous-arbre du
+ * dossier-racine) contient ce dossier.
  */
-async function folderIsInAccessibleProject(
+export async function accessibleProjectIds(
   userId: string,
-  folderId: string
-): Promise<boolean> {
+  folderId: string | null
+): Promise<string[]> {
+  if (!folderId) return [];
   // Remonte la chaîne des dossiers parents (du dossier donné jusqu'à la
   // racine) puis cherche un projet dont le dossier-racine est un de ces
-  // ancêtres ; si l'utilisateur a accès à ce projet, l'accès est accordé.
+  // ancêtres, et ne garde que ceux auxquels l'utilisateur a accès.
   const folders = await db
     .select({
       id: documentFolders.id,
@@ -139,20 +173,25 @@ async function folderIsInAccessibleProject(
     ancestry.add(cur);
     cur = parentById.get(cur) ?? null;
   }
-  if (ancestry.size === 0) return false;
 
   const owningProjects = await db
     .select({ id: projects.id })
     .from(projects)
     .where(inArray(projects.folderId, Array.from(ancestry)));
 
+  const accessible: string[] = [];
   for (const p of owningProjects) {
-    const access = await resolveProjectAccess(userId, p.id);
-    if (access) return true;
+    if (await resolveProjectAccess(userId, p.id)) accessible.push(p.id);
   }
-  return false;
+  return accessible;
 }
 
+/**
+ * Un utilisateur peut accéder à un document s'il en est propriétaire, OU si le
+ * document est rangé dans le périmètre (sous-arbre du dossier-racine) d'un
+ * projet auquel il a accès. Sert au contrôle d'accès des routes documents
+ * (preview / file) en contexte collaboratif.
+ */
 export async function userCanAccessDocument(
   userId: string,
   documentId: string
@@ -164,8 +203,7 @@ export async function userCanAccessDocument(
     .limit(1);
   if (!doc) return false;
   if (doc.ownerId === userId) return true;
-  if (!doc.folderId) return false;
-  return folderIsInAccessibleProject(userId, doc.folderId);
+  return (await accessibleProjectIds(userId, doc.folderId)).length > 0;
 }
 
 /**
@@ -184,7 +222,7 @@ export async function userCanAccessFolder(
     .limit(1);
   if (!folder) return false;
   if (folder.ownerId === userId) return true;
-  return folderIsInAccessibleProject(userId, folderId);
+  return (await accessibleProjectIds(userId, folderId)).length > 0;
 }
 
 /**

@@ -17,7 +17,8 @@
     "rename": "Renommer",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer ce dossier ?",
-    "deleteDescription": "{count, plural, =0 {« {name} » sera supprimé. Tous les documents qu'il contient remonteront à la racine — ils ne sont pas perdus.} one {« {name} » sera supprimé ainsi que son # sous-dossier. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront à la racine — ils ne sont pas perdus.} other {« {name} » sera supprimé ainsi que ses # sous-dossiers. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront à la racine — ils ne sont pas perdus.}}"
+    "deleteDescription": "{count, plural, =0 {« {name} » sera supprimé. Tous les documents qu'il contient remonteront d'un niveau, ils ne sont pas perdus.} one {« {name} » sera supprimé ainsi que son # sous-dossier. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront d'un niveau, ils ne sont pas perdus.} other {« {name} » sera supprimé ainsi que ses # sous-dossiers. Tous les documents qu'il contient (y compris ceux des sous-dossiers) remonteront d'un niveau, ils ne sont pas perdus.}}",
+    "deleteRefused": "Ce dossier est celui d'un projet, ou en contient un. Supprimez d'abord le projet."
   },
   "newFolder": {
     "trigger": "Nouveau dossier",
@@ -48,6 +49,8 @@
     "indexed": "indexé · {count}",
     "embeddingNotConfigured": "embedding non configuré",
     "notIndexed": "non indexé",
+    "staleIndex": "à réindexer",
+    "staleIndexHint": "Indexé avec un autre modèle d'embedding : la recherche sémantique n'est plus fiable sur ce document.",
     "projectFallback": "projet",
     "charCount": "{count}k caractères",
     "actionsAria": "Actions",
@@ -63,14 +66,15 @@
     "moveToRoot": "Remonter à la racine",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer ce document ?",
-    "deleteDescription": "« {name} » et toutes ses versions antérieures seront définitivement supprimés. Le texte extrait et les chunks RAG associés seront retirés.",
+    "deleteDescription": "« {name} » et ses versions antérieures du même dossier seront définitivement supprimés. Le texte extrait et les chunks RAG associés seront retirés.",
     "replaceAria": "Téléverser une nouvelle version",
     "networkError": "Erreur réseau.",
     "olderVersions": "{count, plural, one {# version antérieure} other {# versions antérieures}}",
     "toastIndexed": "{count, plural, one {Document indexé (# segment).} other {Document indexé (# segments).}}",
-    "toastNoMistralKey": "Aucune clé Mistral active — impossible d'indexer.",
+    "toastNoMistralKey": "Indexation impossible : ajoutez une clé Mistral, ou demandez à votre administrateur de configurer un modèle d'embedding local.",
     "toastNoText": "Aucun texte exploitable à indexer.",
-    "toastIndexFailed": "Échec de l'indexation."
+    "toastIndexFailed": "Échec de l'indexation.",
+    "toastRateLimited": "Trop d'indexations en peu de temps. Réessayez plus tard."
   },
   "page": {
     "eyebrow": "Fichiers · dossiers · versions",
@@ -87,17 +91,19 @@
     "emptyRootBody": "Importez vos premiers fichiers — Louis en extrait le texte automatiquement. Vous pourrez ensuite les attacher à une conversation pour interroger leur contenu.",
     "emptyFolderBody": "Aucun document ni sous-dossier ici. Utilisez Importer ou Nouveau dossier.",
     "formatsTitle": "Formats acceptés",
-    "formatsBody": "PDF, DOCX et texte brut. Limite : 25 Mo par fichier, ~500 000 caractères extraits (au-delà, l'extraction est tronquée). Chaque document est indexé pour la recherche sémantique (RAG) dès qu'une clé Mistral active est configurée."
+    "formatsBody": "PDF, DOCX et texte brut. Limite : 25 Mo par fichier, ~500 000 caractères extraits (au-delà, l'extraction est tronquée). Chaque document est indexé pour la recherche sémantique (RAG) dès qu'un modèle d'embedding est disponible : endpoint local configuré par l'administrateur, ou clé Mistral active."
   },
   "reindexAll": {
-    "noKey": "Aucune clé d'embedding active — impossible d'indexer.",
+    "noKey": "Aucun modèle d'embedding disponible : impossible d'indexer.",
+    "messagesFailed": "Documents à jour, mais l'historique des conversations n'a pas pu être réindexé.",
     "allIndexed": "Tous les documents sont déjà indexés.",
     "partial": "{indexed, plural, one {# document indexé} other {# documents indexés}}, {failed} en échec.",
     "success": "{count, plural, one {# document indexé.} other {# documents indexés.}}",
     "title": "Indexer les documents non encore indexés pour la recherche sémantique (RAG)",
     "button": "Indexer",
     "indexNew": "Indexer les nouveaux documents",
-    "reindexAll": "Tout réindexer (forcer)"
+    "reindexAll": "Tout réindexer (forcer)",
+    "rateLimited": "Trop d'indexations en peu de temps. Réessayez plus tard."
   },
   "uploadButton": {
     "uploadError": "{count, plural, one {# fichier sur {total} n'a pas pu être importé.} other {# fichiers sur {total} n'ont pas pu être importés.}}",

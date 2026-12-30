@@ -13,12 +13,12 @@
  *   cas d'usage central (Ollama/vLLM/LiteLLM sur la machine ou le LAN du
  *   cabinet). Les bloquer casserait la souveraineté.
  * - En déploiement mutualisé/hébergé, `LOUIS_SSRF_STRICT=1` bloque en plus
- *   localhost, RFC1918 et les ULA IPv6.
+ *   localhost, RFC1918, les ULA IPv6 et les noms internes (services Docker,
+ *   host.docker.internal, *.local, *.lan).
  *
- * Limite connue : on contrôle l'hôte littéral, pas la résolution DNS — un nom
- * d'hôte qui résout vers une IP privée (DNS rebinding) n'est pas attrapé ici.
- * Une protection complète demanderait de résoudre puis d'épingler l'IP ; hors
- * périmètre de ce garde-fou de premier niveau.
+ * On ne contrôle ici que l'hôte écrit dans l'URL, pour refuser dès la saisie.
+ * L'adresse réellement jointe est contrôlée par guardedFetch (guarded-fetch.ts),
+ * à utiliser pour tout appel vers une adresse saisie par un utilisateur.
  */
 export class SsrfError extends Error {
   constructor(message: string) {
@@ -62,13 +62,14 @@ function isLinkLocalV6(host: string): boolean {
   return /^fe[89ab][0-9a-f]:/i.test(host);
 }
 
-/** RFC1918 + loopback IPv4. */
+/** RFC1918, loopback et 100.64.0.0/10 (CGNAT, Tailscale). */
 function isPrivateV4(host: string): boolean {
   return (
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    /^127\./.test(host)
+    /^127\./.test(host) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
   );
 }
 
@@ -91,7 +92,13 @@ export function isLocalUrl(raw: string): boolean {
   if (host.includes(":")) return host === "::1" || isUlaV6(host);
   // IPv4 complète exigée : « 10.exemple.com » est un nom public.
   if (/^\d+(\.\d+){3}$/.test(host)) return isPrivateV4(host);
-  return !host.includes(".") || /\.(localhost|local|lan|internal)$/.test(host);
+  // « _ » : réseau Docker (minio.louis_default), impossible dans un TLD public.
+  return (
+    !host.includes(".") ||
+    /\.(localhost|local|lan|internal|home|corp|intranet|home\.arpa|[^.]*_[^.]*)$/.test(
+      host
+    )
+  );
 }
 
 function isStrict(): boolean {
@@ -130,13 +137,7 @@ export function assertSafeUrl(raw: string): URL {
     );
   }
 
-  if (
-    isStrict() &&
-    (/(^|\.)localhost$/.test(bare) ||
-      bare === "::1" ||
-      isPrivateV4(bare) ||
-      isUlaV6(bare))
-  ) {
+  if (isStrict() && isLocalUrl(raw)) {
     throw new SsrfError(
       `Hôte privé interdit (${host}) — bloqué par LOUIS_SSRF_STRICT.`
     );

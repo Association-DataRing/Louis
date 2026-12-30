@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { encrypt, tryDecrypt, type EncryptedBlob } from "./crypto";
 
 /**
  * TOTP (RFC 6238) maison — aucune dépendance externe. 2FA pour les comptes
@@ -61,6 +62,22 @@ export function generateTotpSecret(): string {
   return base32Encode(randomBytes(20));
 }
 
+/** Forme chiffrée du secret, telle qu'enregistrée en base. */
+export function sealTotpSecret(secret: string): string {
+  return JSON.stringify(encrypt(secret));
+}
+
+/**
+ * Relit un secret enregistré. Ceux d'avant le chiffrement sont en clair (base32,
+ * donc jamais d'accolade). Null si absent ou illisible, par exemple après la
+ * perte d'ENCRYPTION_KEY : les codes de secours marchent encore.
+ */
+export function openTotpSecret(stored: string | null): string | null {
+  if (!stored?.startsWith("{")) return stored;
+  const res = tryDecrypt(JSON.parse(stored) as EncryptedBlob);
+  return res.ok ? res.value : null;
+}
+
 /** Code TOTP courant pour un secret (paramétrable pour les tests). */
 export function totpCode(secret: string, atMs: number = Date.now()): string {
   const counter = Math.floor(atMs / 1000 / STEP_SECONDS);
@@ -68,27 +85,28 @@ export function totpCode(secret: string, atMs: number = Date.now()): string {
 }
 
 /**
- * Vérifie un token sur une fenêtre ±`window` pas (défaut 1 → tolère le pas
- * précédent/suivant, soit ±30 s). Comparaison en temps constant.
+ * Vérifie un token sur une fenêtre ±`window` pas (défaut 1 : tolère le pas
+ * précédent et le suivant, soit ±30 s) et rend le pas du code, à comparer au
+ * dernier accepté pour refuser un rejeu. Null si invalide. Temps constant.
  */
-export function verifyTotp(
+export function matchTotp(
   secret: string,
   token: string,
   atMs: number = Date.now(),
   window = 1
-): boolean {
+): number | null {
   const t = token.replace(/\s/g, "");
-  if (!/^\d{6}$/.test(t)) return false;
+  if (!/^\d{6}$/.test(t)) return null;
   const counter = Math.floor(atMs / 1000 / STEP_SECONDS);
   const sec = base32Decode(secret);
   const tBuf = Buffer.from(t);
   for (let w = -window; w <= window; w++) {
     const candidate = Buffer.from(hotp(sec, counter + w));
     if (candidate.length === tBuf.length && timingSafeEqual(candidate, tBuf)) {
-      return true;
+      return counter + w;
     }
   }
-  return false;
+  return null;
 }
 
 /** URI otpauth:// à entrer dans l'app d'authentification (clé manuelle). */

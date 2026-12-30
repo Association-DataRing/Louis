@@ -15,8 +15,6 @@ on:
     paths:
       - "packages/create-louis/**"
       - ".github/workflows/installer-branch.yml"
-    tags:
-      - "v*"
   workflow_dispatch: {}
 
 permissions:

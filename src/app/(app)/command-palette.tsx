@@ -28,13 +28,16 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { PRIMARY_NAV, type NavItem } from "@/lib/navigation";
+import { useServerSearch } from "@/lib/use-server-search";
+import { searchPalette } from "./search-actions";
 
 type Item = { id: string; label: string };
 
 type Props = {
-  conversations: Item[];
+  /** Éléments récents, montrés avant toute saisie. */
+  conversations: { id: string; title: string }[];
   projects: Item[];
-  documents: Item[];
+  documents: { id: string; filename: string; folderId: string | null }[];
   workflows: Item[];
   isAdmin: boolean;
 };
@@ -72,6 +75,14 @@ export function CommandPalette({
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const remote = useServerSearch(query, searchPalette);
+  const searching = query.trim() !== "";
+  const shownConversations =
+    remote?.conversations ??
+    (searching ? conversations : conversations.slice(0, 12));
+  const shownDocuments =
+    remote?.documents ?? (searching ? documents : documents.slice(0, 8));
   const t = useTranslations("commandPalette");
   const tNav = useTranslations("nav");
 
@@ -80,6 +91,7 @@ export function CommandPalette({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((v) => !v);
+        setQuery("");
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -88,12 +100,23 @@ export function CommandPalette({
 
   function go(href: string) {
     setOpen(false);
+    setQuery("");
     router.push(href);
   }
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder={t("searchPlaceholder")} />
+    <CommandDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setQuery("");
+      }}
+    >
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder={t("searchPlaceholder")}
+      />
       <CommandList>
         <CommandEmpty>{t("empty")}</CommandEmpty>
 
@@ -113,18 +136,18 @@ export function CommandPalette({
           })}
         </CommandGroup>
 
-        {conversations.length > 0 && (
+        {shownConversations.length > 0 && (
           <>
             <CommandSeparator />
             <CommandGroup heading={t("groups.conversations")}>
-              {conversations.slice(0, 12).map((c) => (
+              {shownConversations.map((c) => (
                 <CommandItem
                   key={c.id}
-                  value={`conv ${c.label}`}
+                  value={`conv ${c.title}`}
                   onSelect={() => go(`/chat?id=${c.id}`)}
                 >
                   <IconMessageCircle className="text-muted-foreground" />
-                  <span className="truncate">{c.label}</span>
+                  <span className="truncate">{c.title}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -149,18 +172,24 @@ export function CommandPalette({
           </>
         )}
 
-        {documents.length > 0 && (
+        {shownDocuments.length > 0 && (
           <>
             <CommandSeparator />
             <CommandGroup heading={t("groups.documents")}>
-              {documents.slice(0, 8).map((d) => (
+              {shownDocuments.map((d) => (
                 <CommandItem
                   key={d.id}
-                  value={`doc ${d.label}`}
-                  onSelect={() => go(`/documents`)}
+                  value={`doc ${d.filename}`}
+                  onSelect={() =>
+                    go(
+                      d.folderId
+                        ? `/documents?folder=${d.folderId}`
+                        : "/documents"
+                    )
+                  }
                 >
                   <IconFileText className="text-muted-foreground" />
-                  <span className="truncate">{d.label}</span>
+                  <span className="truncate">{d.filename}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

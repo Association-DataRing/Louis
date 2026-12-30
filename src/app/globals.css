@@ -85,11 +85,11 @@
   --highlight: oklch(0.94 0.12 90);
   --highlight-foreground: oklch(0.2 0.05 90);
   /* Success badge / état actif — vert sobre. Lisible sur bg-success/10. */
-  --success: oklch(0.55 0.13 160);
+  --success: oklch(0.51 0.13 160);
   --success-foreground: oklch(0.98 0.01 160);
   /* Warning info-banner / état non bloquant — ambre sobre, hue 75. */
-  --warning: oklch(0.65 0.15 75);
-  --warning-foreground: oklch(0.25 0.04 75);
+  --warning: oklch(0.53 0.13 75);
+  --warning-foreground: oklch(0.985 0.01 75);
 }
 
 .dark {
@@ -199,7 +199,12 @@
 
 /* Coloration syntaxique (rehype-highlight / highlight.js). Palette dérivée
    des tokens du thème pour rester cohérente en clair comme en sombre, plutôt
-   que d'importer un thème hljs figé. */
+   que d'importer un thème hljs figé. Le fond suit aussi le thème : celui de
+   `prose` est sombre même en clair, le code y était illisible. */
+.prose {
+  --tw-prose-pre-bg: var(--muted);
+  --tw-prose-pre-code: var(--foreground);
+}
 .hljs {
   color: var(--foreground);
   background: transparent;
@@ -233,7 +238,7 @@
 .hljs-meta,
 .hljs-selector-id,
 .hljs-title {
-  color: var(--highlight);
+  color: var(--warning);
 }
 .hljs-type,
 .hljs-class .hljs-title,

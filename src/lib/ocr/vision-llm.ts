@@ -9,7 +9,8 @@
 
 import { generateText } from "ai";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
-import { rasterizePdf } from "./rasterize";
+import { modelIdOf, recordUsage } from "@/lib/usage/record";
+import { OCR_TIMEOUT_MS, rasterizePdf, type OcrText } from "./rasterize";
 
 const PAGE_PROMPT =
   "Tu es un moteur d'OCR. Transcris FIDÈLEMENT et INTÉGRALEMENT le texte de " +
@@ -27,9 +28,9 @@ export async function ocrWithVision(
   buffer: Buffer,
   providerKeyId: string,
   modelId: string
-): Promise<string> {
-  const images = await rasterizePdf(buffer);
-  if (images.length === 0) return "";
+): Promise<OcrText> {
+  const { images, notice } = await rasterizePdf(buffer);
+  if (images.length === 0) return { text: "", notice };
 
   const key = await loadProviderKey(userId, providerKeyId);
   const model = await modelFromKey(key, modelId);
@@ -37,8 +38,9 @@ export async function ocrWithVision(
   const out: string[] = [];
   for (const png of images) {
     const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
-    const { text } = await generateText({
+    const { text, usage } = await generateText({
       model,
+      abortSignal: AbortSignal.timeout(OCR_TIMEOUT_MS),
       messages: [
         {
           role: "user",
@@ -49,8 +51,9 @@ export async function ocrWithVision(
         },
       ],
     });
+    await recordUsage(userId, "ocr", { modelId: modelIdOf(model), ...usage });
     const trimmed = (text ?? "").trim();
     if (trimmed) out.push(trimmed);
   }
-  return out.join("\n\n").trim();
+  return { text: out.join("\n\n").trim(), notice };
 }

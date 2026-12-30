@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { ocrSettings, providerKeys } from "@/db/schema";
 import { planOcr } from "@/lib/ocr";
+import { PROVIDER_CATALOG, sovereigntyOf } from "@/lib/providers/catalog";
 import { OcrForm } from "./ocr-form";
 
 // Suggestions de modèles VISION-capable par provider (pour le picker du mode
@@ -39,6 +40,7 @@ export default async function OcrSettingsPage() {
         id: providerKeys.id,
         type: providerKeys.type,
         label: providerKeys.label,
+        baseUrl: providerKeys.baseUrl,
       })
       .from(providerKeys)
       .where(
@@ -49,6 +51,13 @@ export default async function OcrSettingsPage() {
   ]);
 
   const hasMistral = keys.some((k) => k.type === "mistral");
+  // Provider distant qui recevra les pages scannées, s'il y en a un.
+  const planKey = keys.find((k) => k.id === plan.providerKeyId);
+  const remoteProvider =
+    plan.providerType &&
+    sovereigntyOf(plan.providerType, planKey?.baseUrl) !== "local"
+      ? PROVIDER_CATALOG[plan.providerType].label
+      : null;
 
   return (
     <main className="mx-auto w-full max-w-3xl px-6 py-8 md:px-8 md:py-10">
@@ -71,6 +80,11 @@ export default async function OcrSettingsPage() {
           {t("currentEngine", { engine: t(`engine.${plan.engine}`) })}
           {plan.modelId ? ` — ${plan.modelId}` : ""}
         </p>
+        {remoteProvider && (
+          <p className="mt-1 text-muted-foreground">
+            {t("remote", { provider: remoteProvider })}
+          </p>
+        )}
         {plan.degraded && (
           <p className="mt-1 text-muted-foreground">
             {t.rich("degraded", {

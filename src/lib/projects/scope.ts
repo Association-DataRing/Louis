@@ -27,15 +27,16 @@ export function collectSubtree(
   rootFolderId: string,
   childrenByParent: Map<string | null, string[]>
 ): string[] {
-  const out: string[] = [];
+  const out = new Set<string>();
   const stack: string[] = [rootFolderId];
   while (stack.length > 0) {
     const id = stack.pop() as string;
-    out.push(id);
+    if (out.has(id)) continue; // boucle de dossiers : ne pas tourner sans fin
+    out.add(id);
     const children = childrenByParent.get(id);
     if (children) stack.push(...children);
   }
-  return out;
+  return [...out];
 }
 
 export function buildChildrenMap(

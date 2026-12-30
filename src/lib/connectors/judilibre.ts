@@ -43,6 +43,21 @@ export type JudilibreHit = {
 // Helpers
 // ---------------------------------------------------------------------------
 
+const MAX_DECISION_CHARS = 60_000;
+
+/**
+ * Une décision trop longue garde son début (parties, faits) et surtout sa fin :
+ * le dispositif s'y trouve, et une coupe simple le faisait disparaître.
+ */
+export function clipDecision(text: string): { text: string; truncated: boolean } {
+  if (text.length <= MAX_DECISION_CHARS) return { text, truncated: false };
+  const half = MAX_DECISION_CHARS / 2;
+  return {
+    text: `${text.slice(0, half)}\n\n[… ${text.length - MAX_DECISION_CHARS} caractères omis au milieu de la décision …]\n\n${text.slice(-half)}`,
+    truncated: true,
+  };
+}
+
 function judilibreUrl(id: string): string {
   return `https://www.courdecassation.fr/decision/${id}`;
 }
@@ -111,7 +126,9 @@ export async function judilibreSearch(
 export async function judilibreGetDecision(
   userId: string,
   decisionId: string
-): Promise<ToolResult<{ decision: JudilibreHit & { text: string } }>> {
+): Promise<
+  ToolResult<{ decision: JudilibreHit & { text: string; truncated: boolean } }>
+> {
   return runTool(async () => {
     const r = await pisteFetch<JudilibreDecision>(
       userId,
@@ -133,7 +150,7 @@ export async function judilibreGetDecision(
         themes: d.themes ?? [],
         summary: d.summary ?? "",
         url: judilibreUrl(d.id),
-        text: d.text?.slice(0, 8000) ?? "",
+        ...clipDecision(d.text ?? ""),
       },
     });
   });

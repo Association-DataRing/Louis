@@ -22,14 +22,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import type { McpServer } from "@/db/schema/mcp-servers";
+import type { McpServerView } from "@/db/schema/mcp-servers";
 import {
   deleteMcpServer,
   syncMcpServer,
   toggleMcpServerActive,
 } from "./actions";
 
-export function McpRow({ entry }: { entry: McpServer }) {
+export function McpRow({ entry }: { entry: McpServerView }) {
   const t = useTranslations("settings.mcp");
   const [pending, startTransition] = useTransition();
   const [deleteOpen, setDeleteOpen] = useState(false);

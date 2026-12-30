@@ -33,8 +33,8 @@
   d'un LLM avec une recherche dans une base de documents : on découpe les
   documents en chunks, on les embedde, on retrouve les plus proches d'une
   requête, on les ajoute au prompt.
-- **Embedding** — représentation vectorielle d'un texte (en v0.1, vecteur
-  de 1024 dimensions via `mistral-embed`).
+- **Embedding** — représentation vectorielle d'un texte (vecteur de
+  1024 dimensions, via `mistral-embed` ou un modèle local comme `bge-m3`).
 - **pgvector** — extension Postgres qui ajoute le type `vector(N)` et
   les opérateurs de distance cosinus / euclidienne / inner product.
 - **HNSW** — Hierarchical Navigable Small World, index approximatif

@@ -53,7 +53,9 @@
     "noDocWithText": "Aucun document avec texte extrait.",
     "importFile": "Importer un fichier →",
     "attachToPrompt": "Joindre au prompt",
-    "attachToPromptHint": "Le texte extrait sera inséré dans le system prompt."
+    "attachToPromptHint": "Le texte extrait sera inséré dans le system prompt.",
+    "searchDocuments": "Rechercher dans vos documents",
+    "noDocumentFound": "Aucun document trouvé."
   },
   "usage": {
     "detailsAria": "Détails d'usage de la conversation",
@@ -256,6 +258,20 @@
     "generic": {
       "title": "Une erreur est survenue",
       "description": "Erreur inconnue lors de la communication avec le provider."
+    },
+    "quotaExceeded": {
+      "title": "Quota mensuel atteint",
+      "description": "Vous avez atteint le plafond de dépenses fixé par l'administrateur de votre cabinet. Votre clé et votre fournisseur ne sont pas en cause.",
+      "hint": "Demandez à l'administrateur de relever le plafond, ou attendez le mois prochain."
+    },
+    "sessionExpired": {
+      "title": "Votre session a expiré",
+      "description": "Reconnectez-vous, puis renvoyez votre question. Copiez-la avant si elle est longue.",
+      "hintLabel": "Se reconnecter"
+    },
+    "tooManyMessages": {
+      "title": "Trop de messages en peu de temps",
+      "description": "Louis limite le nombre de messages par minute. Patientez une minute, puis réessayez."
     }
   },
   "approval": {
@@ -267,7 +283,9 @@
     "viewDetail": "Voir le détail de l'action",
     "approve": "Approuver",
     "deny": "Refuser",
-    "timeout": "Sans réponse sous 5 min, l'action est refusée."
+    "timeout": "Sans réponse sous 5 min, l'action est refusée.",
+    "failed": "Votre réponse n'a pas pu être envoyée. Réessayez.",
+    "sessionExpired": "Votre session a expiré : rien n'a été approuvé. Reconnectez-vous."
   },
   "reasoning": {
     "thinking": "Réflexion en cours",
@@ -330,7 +348,9 @@
       "bulletList": "Liste à puces",
       "orderedList": "Liste numérotée",
       "quote": "Citation"
-    }
+    },
+    "confirmDiscard": "Ce document a des modifications non enregistrées. Continuer et les perdre ?",
+    "previewUnsaved": "L'aperçu montre la dernière version enregistrée. Vos modifications sont conservées : enregistrez-les pour les voir ici."
   },
   "toolMeta": {
     "chips": {
@@ -353,5 +373,12 @@
       "searches": "{count, plural, one {# recherche} other {# recherches}}",
       "reads": "{count, plural, one {# lecture} other {# lectures}}"
     }
+  },
+  "actionErrors": {
+    "failed": "L'opération a échoué. Réessayez.",
+    "invalidContent": "Le message doit contenir entre 1 et 10 000 caractères.",
+    "conversationNotFound": "Conversation introuvable.",
+    "messageNotFound": "Ce message n'est pas enregistré. Renvoyez votre question.",
+    "notEditable": "Seuls vos propres messages sont modifiables."
   }
 }

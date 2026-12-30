@@ -76,6 +76,8 @@ export const messages = pgTable("messages", {
   // ordonnés. Index composite (conversationId, createdAt) → plus de scan
   // séquentiel qui se dégrade avec le volume.
   index("messages_conversation_idx").on(t.conversationId, t.createdAt),
+  // Tableau de bord admin : activité par période, toutes conversations.
+  index("messages_created_idx").on(t.createdAt),
 ]);
 
 export type Message = typeof messages.$inferSelect;

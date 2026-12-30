@@ -1,13 +1,19 @@
 import { embedMany, type EmbeddingModel } from "ai";
 import { createMistral } from "@ai-sdk/mistral";
 import { createOpenAI } from "@ai-sdk/openai";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { providerKeys } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
+import {
+  embeddingModelId,
+  MISTRAL_EMBEDDING_MODEL,
+  selfHostedBaseUrl,
+} from "./embedding-model";
 
-const MISTRAL_EMBEDDING_MODEL = "mistral-embed";
-const DEFAULT_SELFHOSTED_MODEL = "nomic-embed-text";
+export { embeddingModelId };
+
 const BATCH_SIZE = 64;
 
 export class NoEmbeddingProviderError extends Error {
@@ -19,9 +25,31 @@ export class NoEmbeddingProviderError extends Error {
   }
 }
 
-/** Vrai si un backend d'embedding souverain (self-hosté) est configuré. */
-function selfHostedBaseUrl(): string | undefined {
-  return process.env.LOUIS_EMBEDDING_BASE_URL?.trim() || undefined;
+/**
+ * Condition SQL « ce chunk vient d'un autre modèle ». Deux modèles de même
+ * dimension ne sont pas comparables : la recherche ne plante pas, elle renvoie
+ * des passages sans rapport. Les chunks antérieurs à la colonne sont renseignés
+ * par scripts/migrate-schema.ts ; NULL vaut Mistral, le défaut historique.
+ */
+export function isStaleEmbedding(column: PgColumn | SQL): SQL<boolean> {
+  return sql<boolean>`coalesce(${column}, ${MISTRAL_EMBEDDING_MODEL}) <> ${embeddingModelId()}`;
+}
+
+/** Vrai si Louis peut vectoriser pour cet utilisateur (endpoint local ou clé Mistral). */
+export async function hasEmbeddingBackend(userId: string): Promise<boolean> {
+  if (selfHostedBaseUrl()) return true;
+  const [key] = await db
+    .select({ id: providerKeys.id })
+    .from(providerKeys)
+    .where(
+      and(
+        eq(providerKeys.userId, userId),
+        eq(providerKeys.type, "mistral"),
+        eq(providerKeys.isActive, true)
+      )
+    )
+    .limit(1);
+  return !!key;
 }
 
 async function loadMistralKey(userId: string): Promise<string> {
@@ -64,12 +92,10 @@ async function resolveEmbeddingModel(
 ): Promise<EmbeddingModel> {
   const baseUrl = selfHostedBaseUrl();
   if (baseUrl) {
-    const model =
-      process.env.LOUIS_EMBEDDING_MODEL?.trim() || DEFAULT_SELFHOSTED_MODEL;
     // Beaucoup de serveurs locaux n'exigent pas de clé ; on en fournit une
     // factice pour satisfaire le SDK quand LOUIS_EMBEDDING_API_KEY est absent.
     const apiKey = process.env.LOUIS_EMBEDDING_API_KEY?.trim() || "not-needed";
-    return createOpenAI({ baseURL: baseUrl, apiKey }).embedding(model);
+    return createOpenAI({ baseURL: baseUrl, apiKey }).embedding(embeddingModelId());
   }
   const apiKey = await loadMistralKey(userId);
   return createMistral({ apiKey }).embedding(MISTRAL_EMBEDDING_MODEL);

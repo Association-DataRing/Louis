@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeCost, aggregateCosts } from "./pricing";
+import openRouterPricing from "./openrouter-pricing.json";
 
 describe("computeCost: matching tolérant", () => {
   it("match exact (table)", () => {
@@ -41,6 +42,14 @@ describe("computeCost: matching tolérant", () => {
     const mini = computeCost("gpt-5-mini", 1_000_000, 0)!;
     const full = computeCost("gpt-5", 1_000_000, 0)!;
     expect(mini.amount).toBeLessThan(full.amount);
+  });
+
+  it("aucun prix négatif dans la grille OpenRouter (il créditerait le quota)", () => {
+    const negative = Object.entries(openRouterPricing).filter(
+      ([, p]) => !(p.inputPerMillion >= 0 && p.outputPerMillion >= 0)
+    );
+    expect(negative).toEqual([]);
+    expect(computeCost("openrouter/auto", 1000, 1000)).toBeNull();
   });
 
   it("modèle vraiment inconnu → null (auto-hébergé / hors table)", () => {

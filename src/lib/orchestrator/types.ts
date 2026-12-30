@@ -1,3 +1,4 @@
+import type { ModelUsage } from "@/lib/usage/record";
 import type { streamText, ToolSet, UIMessage } from "ai";
 import type { AgentRagScope } from "@/db/schema/pipelines";
 import type { ToolCatalogueCache } from "./tool-catalogue";
@@ -168,6 +169,11 @@ export interface AgentContext {
    * (approuvé) ou false (refusé/expiré). Cf. lib/ai/approval.ts.
    */
   requestToolApproval?: (toolName: string, input: unknown) => Promise<boolean>;
+  /**
+   * Consommation de chaque pas terminé, y compris quand le tour finit en erreur
+   * ou sur un Stop : c'est ce que le fournisseur facture.
+   */
+  onUsage?: (usage: ModelUsage) => void;
 }
 
 export interface AgentPriorOutput {
@@ -203,6 +209,8 @@ export type AgentRunResult =
   | {
       kind: "stream";
       stream: StreamHandle;
+      /** Modèle réellement appelé, même quand la définition n'en impose pas. */
+      modelId?: string;
     }
   | {
       kind: "text";

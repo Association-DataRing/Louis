@@ -32,8 +32,10 @@ type Props = {
   currentModelId: string;
   /** Modèles dispo pour le swap. Vide → on cache le sub-menu. */
   availableModels: ModelOption[];
-  onRegenerate: () => void;
-  onRegenerateWith: (modelId: string) => void;
+  /** Absents ailleurs que sous la dernière réponse : c'est elle, et elle seule,
+   * que le serveur remplace. */
+  onRegenerate?: () => void;
+  onRegenerateWith?: (modelId: string) => void;
   /** Forke la conversation jusqu'à ce message inclus. Caché si absent. */
   onFork?: () => void;
   disabled?: boolean;
@@ -85,16 +87,18 @@ export function AssistantMessageActions({
           <IconCopy className="size-3.5" />
         )}
       </button>
-      <button
-        type="button"
-        onClick={onRegenerate}
-        disabled={disabled}
-        title={t("messageActions.regenerate")}
-        aria-label={t("messageActions.regenerate")}
-        className="inline-flex items-center justify-center size-7 rounded-md hover:bg-accent hover:text-foreground transition-colors disabled:opacity-50"
-      >
-        <IconRefresh className="size-3.5" />
-      </button>
+      {onRegenerate && (
+        <button
+          type="button"
+          onClick={onRegenerate}
+          disabled={disabled}
+          title={t("messageActions.regenerate")}
+          aria-label={t("messageActions.regenerate")}
+          className="inline-flex items-center justify-center size-7 rounded-md hover:bg-accent hover:text-foreground transition-colors disabled:opacity-50"
+        >
+          <IconRefresh className="size-3.5" />
+        </button>
+      )}
       {onFork && (
         <button
           type="button"
@@ -107,7 +111,7 @@ export function AssistantMessageActions({
           <IconGitFork className="size-3.5" />
         </button>
       )}
-      {availableModels.length > 1 && (
+      {onRegenerateWith && availableModels.length > 1 && (
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={disabled}

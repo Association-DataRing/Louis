@@ -94,7 +94,12 @@ export function MarkdownDocView({ markdown, targetText }: Props) {
       ref={containerRef}
       className="flex-1 min-h-0 overflow-y-auto px-6 py-5"
     >
-      <article className="prose prose-sm dark:prose-invert max-w-none">
+      {/* key : le surlignage modifie le DOM à la main. Repartir d'un article neuf
+          retire l'ancien, et évite à React de travailler sur un DOM changé. */}
+      <article
+        key={`${targetText}\n${markdown}`}
+        className="prose prose-sm dark:prose-invert max-w-none"
+      >
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
       </article>
     </div>

@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { findNormalizedAdaptive } from "@/lib/text-highlight";
 import { useTranslations } from "next-intl";
 import { Spinner } from "@/components/ui/spinner";
+import { neutralizeDocx } from "./docx-safety";
 
 /**
  * Rendu DOCX côté client via `docx-preview` — la lib parse le buffer
  * DOCX et le rend en DOM avec préservation des titres, listes, tables,
  * tracked changes (renderChanges: true), inline formatting.
  *
- * Approche : on fetch les bytes, on appelle renderAsync, et on applique
+ * Approche : on fetch les bytes, on les analyse, on les nettoie, on les rend, et on applique
  * un zoom CSS adaptatif pour que la page Word (largeur native ~816px)
  * tienne dans un panel plus étroit sans débordement horizontal.
  *
@@ -89,18 +90,23 @@ export function DocxView({
         const bytes = new Uint8Array(await res.arrayBuffer());
         if (cancelled) return;
 
-        const { renderAsync } = await import("docx-preview");
+        const { parseAsync, renderDocument } = await import("docx-preview");
         if (cancelled) return;
         // Reset container avant le re-render. replaceChildren() est
         // l'équivalent moderne sans innerHTML (le hook security flag).
         containerEl.replaceChildren();
-        await renderAsync(bytes, containerEl, undefined, {
+        const options = {
           inWrapper: true,
           ignoreWidth: false,
           ignoreHeight: false,
           renderChanges: true, // affiche les <w:ins>/<w:del> stylés
+          renderAltChunks: false, // HTML embarqué : exécuterait ses scripts
           experimental: true,
-        });
+        };
+        const doc = await parseAsync(bytes, options);
+        neutralizeDocx(doc);
+        if (cancelled) return;
+        await renderDocument(doc, containerEl, undefined, options);
         if (cancelled) return;
         applyDocxScale();
         // Highlight la citation et scroll dessus si fournie.

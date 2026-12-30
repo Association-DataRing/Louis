@@ -95,16 +95,20 @@ version la plus récente avec un historique repliable.
 
 Cf. `src/app/api/documents/upload/route.ts:replacesId`.
 
-## Migrations
+## Évolution du schéma
 
-Gérées par **Drizzle Kit** :
+Pas de fichiers de migration : la base est comparée au schéma TypeScript, et
+l'écart est appliqué.
 
 ```bash
-npm run db:generate    # diff schéma TS vs migrations
-npm run db:migrate     # applique migrations en attente
-npm run db:push        # push direct (dev seulement)
-npm run db:studio      # UI navigateur pour explorer la DB
+npm run db:setup                       # développement : pgvector, puis drizzle-kit push
+npx tsx scripts/migrate-schema.ts      # production : refuse tout ce qui effacerait des données
+npm run db:studio                      # UI navigateur pour explorer la DB
 ```
 
-Les migrations vivent dans `drizzle/` (généré, pas commité en v0.1 —
-prévu pour v0.1.x une fois le schéma stabilisé).
+En production Docker, le service `migrate` s'en charge avant chaque démarrage de
+l'app. Une nouvelle colonne doit donc être nullable ou avoir une valeur par
+défaut.
+
+N'utilisez pas `db:migrate` : le dossier `drizzle/` est un vestige, en retard sur
+le schéma. Il lui manque des tables, des colonnes et l'extension `vector`.

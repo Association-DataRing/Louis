@@ -22,7 +22,7 @@ describe("bodacc", () => {
               commercant: "SAS EXAMPLE",
               dateparution: "2024-06-01",
               tribunal: "TC Paris",
-              registre: "RCS Paris B 123 456 789",
+              registre: ["123 456 789", "123456789"],
               cp: "75001",
               ville: "Paris",
               url_complete: "https://www.bodacc.fr/annonce/A-2024-001",
@@ -46,8 +46,31 @@ describe("bodacc", () => {
       const url = mockFetch.mock.calls[0][0] as string;
       expect(url).toContain("bodacc-datadila.opendatasoft.com");
       expect(url).toContain("annonces-commerciales");
-      expect(url).toContain("q=EXAMPLE");
-      expect(url).toContain("numerodepartement");
+      // L'API ignore `q` sans le dire : elle rendait alors les 5 dernières
+      // annonces de France, quelle que soit l'entreprise demandée.
+      const params = new URL(url).searchParams;
+      expect(params.get("q")).toBeNull();
+      expect(params.get("where")).toBe(
+        'search(commercant, "EXAMPLE") AND numerodepartement = "75"'
+      );
+    });
+
+    it("cherche un SIREN dans le registre, et neutralise les guillemets", async () => {
+      const empty = { ok: true, json: async () => ({ total_count: 0, results: [] }) };
+      mockFetch.mockResolvedValue(empty);
+      const { bodaccSearch } = await import("./bodacc");
+      const where = (n: number) =>
+        new URL(mockFetch.mock.calls[n][0] as string).searchParams.get("where");
+
+      await bodaccSearch("451 321 335", { famille: "collective" });
+      expect(where(0)).toBe(
+        'search(registre, "451321335") AND familleavis = "collective"'
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      await bodaccSearch('x") OR search("y');
+      expect(where(1)).toBe('search(commercant, "x ) OR search( y")');
+      expect(where(2)).toBe('search("x ) OR search( y")');
     });
 
     it("gère une erreur serveur gracieusement", async () => {

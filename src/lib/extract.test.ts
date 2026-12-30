@@ -7,8 +7,10 @@ vi.mock("@/lib/pdf/to-markdown", () => ({
   pdfToMarkdown: vi.fn(async () => pdfState.returnValue),
 }));
 
+import JSZip from "jszip";
 import {
   extractText,
+  isDocxBomb,
   ScannedPdfError,
   PDF_MEDIA_TYPE,
   TEXT_MEDIA_TYPE,
@@ -65,5 +67,36 @@ describe("extractText", () => {
         extractText(Buffer.from(""), "application/octet-stream")
       ).rejects.toThrow("Unsupported content type");
     });
+  });
+});
+
+describe("isDocxBomb", () => {
+  const MB = 1024 * 1024;
+  const zipOf = async (size: number) => {
+    const zip = new JSZip();
+    zip.file("word/document.xml", Buffer.alloc(size));
+    return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  };
+
+  it("repère une petite archive qui en décompresse une énorme", async () => {
+    const bomb = await zipOf(3 * MB);
+    expect(bomb.length).toBeLessThan(MB);
+    expect(await isDocxBomb(bomb, 2 * MB)).toBe(true);
+    expect(await isDocxBomb(await zipOf(1024))).toBe(false);
+    expect(await isDocxBomb(Buffer.from("pas un zip"))).toBe(false);
+  });
+
+  it("ne croit pas la taille annoncée par l'archive", async () => {
+    const size = 3 * MB;
+    const bomb = await zipOf(size);
+    const declared = Buffer.alloc(4);
+    declared.writeUInt32LE(size);
+    let patched = 0;
+    for (let i = bomb.indexOf(declared); i >= 0; i = bomb.indexOf(declared, i + 1)) {
+      bomb.writeUInt32LE(10, i);
+      patched++;
+    }
+    expect(patched).toBeGreaterThan(0);
+    expect(await isDocxBomb(bomb, 2 * MB)).toBe(true);
   });
 });

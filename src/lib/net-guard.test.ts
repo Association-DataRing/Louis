@@ -58,7 +58,28 @@ describe("assertSafeUrl: mode strict (multi-tenant)", () => {
     expect(() => assertSafeUrl("http://localhost:11434/")).toThrow(SsrfError);
     expect(() => assertSafeUrl("http://10.0.0.5/")).toThrow(SsrfError);
     expect(() => assertSafeUrl("http://192.168.0.1/")).toThrow(SsrfError);
+    // Noms qui résolvent vers l'hôte ou un service Docker voisin.
+    for (const host of [
+      "host.docker.internal:11434",
+      "gateway.docker.internal",
+      "HOST.docker.internal.",
+      "minio:9000",
+      "redis:6379",
+      "minio.louis_default:9000",
+      "nas.home.arpa",
+      "srv.corp",
+      "100.64.0.1",
+      "ollama.lan",
+      "nas.local",
+      "[::1]",
+      "[fd00::1]",
+      "app.localhost",
+    ]) {
+      expect(() => assertSafeUrl(`http://${host}/`), host).toThrow(SsrfError);
+    }
     // Un endpoint public reste autorisé.
     expect(assertSafeUrl("https://api.openai.com/v1").protocol).toBe("https:");
+    expect(assertSafeUrl("https://mon_api.exemple.fr/").protocol).toBe("https:");
+    expect(assertSafeUrl("http://100.128.0.1/").protocol).toBe("http:");
   });
 });

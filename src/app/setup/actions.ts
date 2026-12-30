@@ -3,13 +3,15 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { AuthError } from "next-auth";
+import { sql } from "drizzle-orm";
+import { getTranslations } from "next-intl/server";
 import { signIn } from "@/auth";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { instanceIsFresh } from "@/lib/setup/status";
 import { requireUserId } from "@/lib/auth/permissions";
-import { listEnabledModels } from "../(app)/settings/models/actions";
+import { listEnabledModels } from "@/lib/providers/enabled-models";
 
 const adminSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -24,17 +26,17 @@ export type CreateAdminResult = { ok: true } | { ok: false; error: string };
  *
  * Ne fonctionne QUE sur une instance fraîche (zéro utilisateur) : dès qu'un
  * compte existe, l'action est verrouillée — /setup ne peut jamais servir à
- * créer un compte sur une instance déjà installée. La fenêtre de course
- * entre le check et l'insert est couverte par la contrainte UNIQUE sur
- * l'email ; deux inserts concurrents distincts sur une instance vierge ne
- * sont pas un scénario réel (un seul humain installe).
+ * créer un compte sur une instance déjà installée. La
+ * vérification est refaite sous verrou : deux envois simultanés ne créent pas
+ * deux administrateurs.
  */
 export async function createFirstAdmin(
   _prev: CreateAdminResult | null,
   formData: FormData
 ): Promise<CreateAdminResult> {
+  const t = await getTranslations("setup.errors");
   if (!(await instanceIsFresh())) {
-    return { ok: false, error: "Cette instance est déjà installée." };
+    return { ok: false, error: t("alreadyInstalled") };
   }
 
   const parsed = adminSchema.safeParse({
@@ -45,8 +47,7 @@ export async function createFirstAdmin(
   if (!parsed.success) {
     return {
       ok: false,
-      error:
-        "Vérifiez les champs : le mot de passe doit faire au moins 12 caractères.",
+      error: t("invalidFields"),
     };
   }
 
@@ -55,13 +56,18 @@ export async function createFirstAdmin(
 
   let userId: string;
   try {
-    const [created] = await db
-      .insert(users)
-      .values({ email, name, passwordHash, role: "admin" })
-      .returning({ id: users.id });
-    userId = created.id;
+    userId = await db.transaction(async (tx) => {
+      await tx.execute(sql`lock table ${users} in share row exclusive mode`);
+      const [existing] = await tx.select({ id: users.id }).from(users).limit(1);
+      if (existing) throw new Error("Instance déjà installée.");
+      const [created] = await tx
+        .insert(users)
+        .values({ email, name, passwordHash, role: "admin" })
+        .returning({ id: users.id });
+      return created.id;
+    });
   } catch {
-    return { ok: false, error: "Impossible de créer le compte." };
+    return { ok: false, error: t("createFailed") };
   }
 
   await recordAudit({
@@ -83,7 +89,7 @@ export async function createFirstAdmin(
     if (err instanceof AuthError) {
       return {
         ok: false,
-        error: "Compte créé mais connexion impossible. Passez par /login.",
+        error: t("signInFailed"),
       };
     }
     throw err; // NEXT_REDIRECT : navigation prise en charge par Next.

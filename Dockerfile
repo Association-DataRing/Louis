@@ -44,8 +44,8 @@ RUN npm run build
 #
 # Pourquoi une image séparée : le runner standalone ne contient ni drizzle-kit
 # ni les sources du schéma (c'est ce qui le maintient à ~250 MB). Le schéma
-# Louis s'applique par `drizzle-kit push` (déclaratif, idempotent) — `--force`
-# car le conteneur n'a pas de TTY pour confirmer interactivement.
+# Louis s'applique par scripts/migrate-schema.ts (déclaratif, idempotent), qui
+# refuse d'effacer des données et échoue franchement.
 #
 # Build : docker build --target migrator -t louis-migrate .
 # Run   : docker run --rm -e DATABASE_URL=… louis-migrate
@@ -61,10 +61,12 @@ COPY scripts/setup-db.ts ./scripts/setup-db.ts
 # crypto.ts est autonome (node:crypto only) → chiffre la clé provider avec la
 # même ENCRYPTION_KEY que l'app.
 COPY scripts/seed-setup.ts ./scripts/seed-setup.ts
-COPY src/lib/crypto.ts ./src/lib/crypto.ts
+COPY src/lib/crypto.ts src/lib/crypto-envelope.ts src/lib/sodium.ts src/lib/storage.ts ./src/lib/
+COPY src/lib/rag/embedding-model.ts ./src/lib/rag/
+COPY scripts/migrate-schema.ts scripts/rotate-encryption-key.ts scripts/encrypt-backfill.ts ./scripts/
 
 ENV NODE_ENV=production
-CMD ["sh", "-c", "npx tsx scripts/setup-db.ts && npx drizzle-kit push --force"]
+CMD ["sh", "-c", "npx tsx scripts/setup-db.ts && npx tsx scripts/migrate-schema.ts"]
 
 # ─────────────────────────────────────────────────────────────────────────────
 FROM node:24-alpine AS runner

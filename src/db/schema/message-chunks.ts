@@ -27,6 +27,8 @@ export const messageChunks = pgTable(
     chunkIndex: integer("chunk_index").notNull(),
     content: text("content").notNull(),
     embedding: vector("embedding", { dimensions: EMBEDDING_DIM }),
+    /** Modèle ayant produit le vecteur. NULL = antérieur à la colonne. */
+    embeddingModel: text("embedding_model"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [

@@ -17,7 +17,8 @@ const out = {};
 for (const m of data ?? []) {
   const input = Number(m.pricing?.prompt);
   const output = Number(m.pricing?.completion);
-  if (!m.id || !Number.isFinite(input) || !Number.isFinite(output)) continue;
+  // -1 = prix variable (openrouter/auto…) : compté tel quel, il créditerait le quota.
+  if (!m.id || !(input >= 0) || !(output >= 0)) continue;
   // OpenRouter facture en $/token → $/M tokens, arrondi à 4 décimales.
   out[m.id] = {
     inputPerMillion: Math.round(input * 1e6 * 1e4) / 1e4,

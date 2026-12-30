@@ -49,7 +49,9 @@ const META: Record<string, ToolMeta> = {
 };
 
 export function toolMeta(name: string): ToolMeta {
-  return META[name] ?? { icon: IconTool, chipKey: "mcp", category: "mcp", primary: false };
+  // hasOwn : un outil MCP nommé « constructor » lirait sinon le prototype.
+  if (Object.hasOwn(META, name)) return META[name];
+  return { icon: IconTool, chipKey: "mcp", category: "mcp", primary: false };
 }
 
 /**

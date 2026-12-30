@@ -1,16 +1,17 @@
-import { eq, inArray, or, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { documents, documentChunks, documentFolders } from "@/db/schema";
+import { documents, documentFolders } from "@/db/schema";
 import { uploadObject, deleteObject } from "@/lib/storage";
+import { insertDocument } from "@/lib/document-versions";
 import {
   extractText,
+  isDocxBomb,
   isSupportedContentType,
   ScannedPdfError,
 } from "@/lib/extract";
 import { ocrPdf } from "@/lib/ocr";
-import { chunkText } from "@/lib/rag/chunk";
-import { embedTexts, NoEmbeddingProviderError } from "@/lib/rag/embed";
+import { reindexDocument } from "@/lib/rag/index-document";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import {
   userCanAccessDocument,
@@ -60,9 +61,8 @@ export async function POST(req: Request) {
 
   // When `replaces` is set, this upload is a new version of an existing
   // document. We inherit the parent's placement (folder = appartenance au
-  // projet, et le projectId legacy) et increment the version counter for the
-  // whole family. Sans héritage du folderId, une nouvelle version sortirait
-  // du périmètre du projet.
+  // projet, et le projectId legacy). Sans héritage du folderId, une nouvelle
+  // version sortirait du périmètre du projet.
   const replacesRaw = formData.get("replaces");
   const replacesId =
     typeof replacesRaw === "string" && replacesRaw.length > 0
@@ -71,7 +71,6 @@ export async function POST(req: Request) {
   let parentDocumentId: string | null = null;
   let projectIdOverride: string | null = null;
   let folderIdOverride: string | null = null;
-  let nextVersion = 1;
   if (replacesId) {
     const [parent] = await db
       .select({
@@ -93,15 +92,6 @@ export async function POST(req: Request) {
     parentDocumentId = parent.parentDocumentId ?? parent.id;
     projectIdOverride = parent.projectId;
     folderIdOverride = parent.folderId;
-    const [{ max }] = await db
-      .select({
-        max: sql<number>`COALESCE(MAX(${documents.version}), 0)::int`,
-      })
-      .from(documents)
-      .where(eq(documents.parentDocumentId, parentDocumentId));
-    nextVersion = (max ?? 0) + 1;
-    // The root document itself was at version 1, ensure new revisions go higher.
-    if (parentDocumentId === parent.id && nextVersion < 2) nextVersion = 2;
   }
 
   // Folder assignment (only on fresh uploads — versions inherit their
@@ -124,6 +114,11 @@ export async function POST(req: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (file.type.includes("wordprocessingml") && (await isDocxBomb(buffer))) {
+    return new Response("Document Word trop volumineux une fois décompressé.", {
+      status: 413,
+    });
+  }
   // Sanitize filename avant interpolation dans la storage key. Garde les
   // alphanumériques + . _ - tirets, tout le reste devient `_`. Coupe à 120
   // chars pour rester sous les limites usuelles des backends S3.
@@ -157,7 +152,11 @@ export async function POST(req: Request) {
           textFormat = "markdown";
           // `ocr` quand un moteur de qualité a opéré ; `ocr_degraded` quand on
           // a dû retomber sur Tesseract faute de clé — l'UI peut le signaler.
-          extractionStatus = ocr.degraded ? "ocr_degraded" : "ocr";
+          extractionStatus = ocr.partial
+            ? "truncated"
+            : ocr.degraded
+              ? "ocr_degraded"
+              : "ocr";
         } else {
           extractionStatus = "failed";
           extractionError = err.message;
@@ -207,27 +206,23 @@ export async function POST(req: Request) {
 
   let docId: string;
   try {
-    const [row] = await db
-      .insert(documents)
-      .values({
-        userId,
-        projectId: projectIdOverride,
-        folderId: folderIdOverride,
-        parentDocumentId,
-        version: nextVersion,
-        filename: file.name,
-        contentType: file.type,
-        sizeBytes: file.size,
-        storageKey,
-        encDek,
-        dekNonce,
-        encExtractedText,
-        extractedTextNonce,
-        textFormat,
-        extractionStatus,
-        extractionError,
-      })
-      .returning({ id: documents.id });
+    const row = await insertDocument({
+      userId,
+      projectId: projectIdOverride,
+      folderId: folderIdOverride,
+      parentDocumentId,
+      filename: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+      storageKey,
+      encDek,
+      dekNonce,
+      encExtractedText,
+      extractedTextNonce,
+      textFormat,
+      extractionStatus,
+      extractionError,
+    });
     docId = row.id;
   } catch (err) {
     await deleteObject(storageKey).catch(() => {});
@@ -237,57 +232,14 @@ export async function POST(req: Request) {
 
   // Best-effort RAG indexation. Failures don't block the upload — the
   // document remains usable via system-prompt injection for small files.
-  // Les chunks restent en clair (ADR 0005 §9 option A).
-  let indexedChunks = 0;
-  let indexError: string | null = null;
-  if (plainExtractedText) {
-    try {
-      const chunks = chunkText(plainExtractedText);
-      if (chunks.length > 0) {
-        const embeddings = await embedTexts(userId, chunks);
-        await db.insert(documentChunks).values(
-          chunks.map((content, i) => ({
-            documentId: docId,
-            chunkIndex: i,
-            content,
-            embedding: embeddings[i],
-          }))
-        );
-        indexedChunks = chunks.length;
-      }
-    } catch (err) {
-      if (err instanceof NoEmbeddingProviderError) {
-        indexError = "no_mistral_key";
-      } else {
-        indexError = err instanceof Error ? err.message : "embedding_failed";
-      }
-    }
-  }
-
-  // R7 : purge les chunks des versions OBSOLÈTES de la famille. Sans cela,
-  // ragSearch (qui interroge tous les documents du user) pouvait citer le
-  // texte d'une v1 remplacée à la place de la v2 courante — un bug de
-  // correction, pas qu'un détail. On ne supprime QUE les chunks : les rows
-  // documents (historique des versions) restent intactes.
-  if (replacesId && parentDocumentId) {
-    const familyDocs = await db
-      .select({ id: documents.id })
-      .from(documents)
-      .where(
-        or(
-          eq(documents.id, parentDocumentId),
-          eq(documents.parentDocumentId, parentDocumentId)
-        )
-      );
-    const staleIds = familyDocs
-      .map((d) => d.id)
-      .filter((id) => id !== docId);
-    if (staleIds.length > 0) {
-      await db
-        .delete(documentChunks)
-        .where(inArray(documentChunks.documentId, staleIds));
-    }
-  }
+  // Les chunks restent en clair (ADR 0005 §9 option A). R7 : remplace aussi
+  // l'index des versions antérieures, seulement si celle-ci est indexée.
+  const indexing = await reindexDocument(userId, docId);
+  const indexedChunks = indexing.ok ? indexing.chunks : 0;
+  const indexError =
+    indexing.ok || indexing.reason === "no_text"
+      ? null
+      : indexing.message ?? indexing.reason;
 
   return Response.json({
     id: docId,

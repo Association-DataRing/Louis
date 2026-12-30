@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { submitForm } from "@/lib/submit-form";
 import { saveOcrSettings } from "./actions";
 
 type Key = { id: string; type: string; label: string };
@@ -55,7 +56,7 @@ export function OcrForm({
   }
 
   return (
-    <form action={onSubmit} className="space-y-5">
+    <form {...submitForm(onSubmit)} className="space-y-5">
       <fieldset className="space-y-2">
         <legend className="sr-only">{t("legend")}</legend>
         {MODE_VALUES.map((value) => (

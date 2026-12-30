@@ -9,10 +9,9 @@ import { getRedisReady } from "@/lib/redis";
  *
  * Détails :
  *  - Postgres : `SELECT 1` simple, timeout implicite via la pool.
- *  - Redis : `PING`. Si Redis est down, le rate-limit fail-open, donc on
- *    pourrait considérer ready=true même Redis down. Choix : on échoue
- *    quand même pour alerter l'opérateur — fail-open du rate-limit est
- *    un safety net, pas un état nominal acceptable.
+ *  - Redis : `PING`. Si Redis est arrêté, le rate-limit compte en mémoire, donc on
+ *    pourrait considérer ready=true. Choix : on échoue quand même pour alerter
+ *    l'opérateur, ce repli n'est pas un état nominal.
  *
  * Pas de check S3 ici : un upload ratera de toute façon avec un 500 lisible
  * côté client. Le S3 healthcheck créerait du trafic permanent inutile.

@@ -1,13 +1,20 @@
+import { cookies } from "next/headers";
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
-import { verifyTotp } from "@/lib/totp";
-import { rateLimit } from "@/lib/rate-limit";
+import { matchTotp, openTotpSecret, sealTotpSecret } from "@/lib/totp";
+import { rateLimit, refundRateLimit } from "@/lib/rate-limit";
+import {
+  createDeviceCookie,
+  DEVICE_COOKIE,
+  DEVICE_COOKIE_MAX_AGE,
+  readDeviceCookie,
+} from "@/lib/auth/device-cookie";
 
 const loginSchema = z.object({
   email: z.email(),
@@ -22,6 +29,45 @@ const loginSchema = z.object({
  */
 const DUMMY_PASSWORD_HASH =
   "$2b$12$/UhpgtrIsu3oraRqMFfceusRyGfNtEboKmT1qI7fkb2rxNEuITKNK";
+
+/** Appareil déjà connecté à ce compte, ou null (cf. lib/auth/device-cookie). */
+export async function knownDevice(email: string): Promise<string | null> {
+  const device = readDeviceCookie(
+    (await cookies()).get(DEVICE_COOKIE)?.value,
+    email
+  );
+  if (!device) return null;
+  const [user] = await db
+    .select({ tokenVersion: users.tokenVersion })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  return user?.tokenVersion === device.tokenVersion ? device.id : null;
+}
+
+/**
+ * Compte un essai de mot de passe AVANT de le vérifier : sur le compteur de
+ * l'appareil s'il est connu, sinon sur celui de l'email, commun aux inconnus.
+ * Tous les appareils connus d'un compte partagent en plus un plafond triple, que
+ * seul un cookie authentique entame. `refund` rend l'essai en cas de réussite.
+ */
+async function countPasswordAttempt(email: string) {
+  const account = email.toLowerCase();
+  const device = await knownDevice(email);
+  const identifier = device ? `device:${device}` : account;
+  const own = await rateLimit("account", identifier);
+  if (!device || !own.allowed) {
+    return { ...own, refund: () => refundRateLimit("account", identifier, own) };
+  }
+  const all = await rateLimit("account", `devices:${account}`, 3);
+  return {
+    ...all,
+    refund: async () => {
+      await refundRateLimit("account", identifier, own);
+      await refundRateLimit("account", `devices:${account}`, all);
+    },
+  };
+}
 
 /**
  * Première étape du login en deux temps : vérifie l'email + le mot de passe
@@ -39,9 +85,16 @@ const DUMMY_PASSWORD_HASH =
 export async function verifyPasswordStep(
   email: string,
   password: string
-): Promise<{ status: "invalid" } | { status: "ok"; needsTotp: boolean }> {
+): Promise<
+  | { status: "invalid" }
+  | { status: "limited"; resetAt: number }
+  | { status: "ok"; needsTotp: boolean }
+> {
   const parsed = loginSchema.safeParse({ email, password });
   if (!parsed.success) return { status: "invalid" };
+
+  const rl = await countPasswordAttempt(parsed.data.email);
+  if (!rl.allowed) return { status: "limited", resetAt: rl.resetAt };
 
   const [user] = await db
     .select()
@@ -76,6 +129,7 @@ export async function verifyPasswordStep(
     return { status: "invalid" };
   }
 
+  await rl.refund();
   return { status: "ok", needsTotp: user.totpEnabled };
 }
 
@@ -87,10 +141,11 @@ export async function verifyPasswordStep(
 // login. On déduit donc le schéma de l'URL publique déclarée ; défaut =
 // non-secure (HTTP). Derrière un reverse proxy TLS, déclarez
 // AUTH_URL=https://votre-domaine pour réactiver les cookies Secure.
+// `||` et non `??` : docker-compose.prod.yml transmet AUTH_URL vide par défaut.
 const publicUrl =
-  process.env.AUTH_URL ??
-  process.env.NEXTAUTH_URL ??
-  process.env.NEXT_PUBLIC_APP_URL ??
+  process.env.AUTH_URL ||
+  process.env.NEXTAUTH_URL ||
+  process.env.NEXT_PUBLIC_APP_URL ||
   "";
 const useSecureCookies = publicUrl.startsWith("https://");
 
@@ -138,6 +193,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null;
 
         const { email, password } = parsed.data;
+
+        const accountRl = await countPasswordAttempt(email);
+        if (!accountRl.allowed) return null;
 
         const [user] = await db
           .select()
@@ -190,8 +248,28 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               ? rawCredentials.totp.trim()
               : "";
           let totpOk = false;
-          if (user.totpSecret && verifyTotp(user.totpSecret, code)) {
-            totpOk = true;
+          const totpSecret = openTotpSecret(user.totpSecret);
+          const step = totpSecret ? matchTotp(totpSecret, code) : null;
+          if (totpSecret && step !== null) {
+            // Condition dans l'UPDATE : deux connexions simultanées avec le même
+            // code ne passent pas toutes les deux.
+            const [accepted] = await db
+              .update(users)
+              .set({
+                totpLastStep: step,
+                // Secret enregistré en clair par une version antérieure.
+                ...(totpSecret === user.totpSecret
+                  ? { totpSecret: sealTotpSecret(totpSecret) }
+                  : {}),
+              })
+              .where(
+                and(
+                  eq(users.id, user.id),
+                  or(isNull(users.totpLastStep), lt(users.totpLastStep, step))
+                )
+              )
+              .returning({ id: users.id });
+            totpOk = !!accepted;
           } else if (
             code &&
             Array.isArray(user.backupCodes) &&
@@ -202,11 +280,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               if (await bcrypt.compare(normalized, user.backupCodes[i])) {
                 // Code de secours consommé → on le retire (usage unique).
                 const remaining = user.backupCodes.filter((_, j) => j !== i);
-                await db
+                const [used] = await db
                   .update(users)
                   .set({ backupCodes: remaining })
-                  .where(eq(users.id, user.id));
-                totpOk = true;
+                  .where(
+                    and(
+                      eq(users.id, user.id),
+                      eq(users.backupCodes, user.backupCodes)
+                    )
+                  )
+                  .returning({ id: users.id });
+                totpOk = !!used;
                 break;
               }
             }
@@ -220,6 +304,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             return null;
           }
         }
+
+        await accountRl.refund();
+        (await cookies()).set(DEVICE_COOKIE, createDeviceCookie(email, user.tokenVersion), {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: useSecureCookies,
+          path: "/",
+          maxAge: DEVICE_COOKIE_MAX_AGE,
+        });
 
         await db
           .update(users)

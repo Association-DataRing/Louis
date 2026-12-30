@@ -3,7 +3,7 @@ import {
   createUIMessageStreamResponse,
   type UIMessage,
 } from "ai";
-import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, desc, DrizzleQueryError, eq, gt, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { log } from "@/lib/log";
@@ -31,11 +31,12 @@ import { getProjectScope } from "@/lib/projects/scope";
 import { resolveProjectAccess } from "@/lib/projects/access";
 import { indexMessageForProject } from "@/lib/rag/message-search";
 import {
-  getMonthlySpendCents,
-  getUserMonthlyQuotaCents,
+  getQuotaExceeded,
+  QUOTA_MESSAGE,
 } from "@/lib/usage/quota";
+import { recordUsage, type ModelUsage } from "@/lib/usage/record";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { getEnabledSkills } from "@/app/(app)/settings/skills/actions";
+import { getEnabledSkills } from "@/lib/skills/enabled";
 import {
   composeSkillsPrompt,
   detectRelevantSkills,
@@ -83,31 +84,25 @@ export async function POST(req: Request) {
   // calcule sa dépense IA du mois via le helper PARTAGÉ avec l'affichage
   // (page usage, dashboard) — même formule, donc le montant montré au membre
   // == celui qui déclenche ce blocage 402.
-  const quotaCents = await getUserMonthlyQuotaCents(userId);
-  if (quotaCents != null) {
-    const spentCents = await getMonthlySpendCents(userId);
-    if (spentCents >= quotaCents) {
-      return new Response(
-        JSON.stringify({
-          error: "quota_exceeded",
-          spentCents,
-          quotaCents,
-          message:
-            "Quota mensuel atteint. Contactez l'administrateur de votre cabinet pour le relever ou attendez le mois suivant.",
-        }),
-        {
-          status: 402,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    }
+  const exceeded = await getQuotaExceeded(userId);
+  if (exceeded) {
+    return new Response(
+      JSON.stringify({
+        error: "quota_exceeded",
+        ...exceeded,
+        message: QUOTA_MESSAGE,
+      }),
+      {
+        status: 402,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
   }
 
   const body = (await req.json()) as Body;
   const {
     messages: uiMessages,
     providerKeyId,
-    documentIds,
     projectId: projectIdFromBody,
     pipelineId,
   } = body;
@@ -135,6 +130,7 @@ export async function POST(req: Request) {
   // ne porte pas forcément le projet (chat-shell ne le transmet que pour les
   // nouvelles), donc la conversation est la source de vérité du périmètre.
   let effectiveProjectId: string | null = null;
+  let isOwnConversation = true;
   if (conversationId) {
     const [conv] = await db
       .select({
@@ -150,15 +146,16 @@ export async function POST(req: Request) {
     }
     // Autorisation : propriétaire de la conversation, ou collaborateur d'un
     // projet partagé auquel elle est rattachée (sinon cross-user injection).
-    if (conv.userId !== userId) {
-      const access = conv.projectId
-        ? await resolveProjectAccess(userId, conv.projectId)
-        : null;
-      if (!access) {
-        return new Response("Conversation not found", { status: 404 });
-      }
+    const access = conv.projectId
+      ? await resolveProjectAccess(userId, conv.projectId)
+      : null;
+    if (conv.userId !== userId && !access) {
+      return new Response("Conversation not found", { status: 404 });
     }
-    effectiveProjectId = conv.projectId;
+    isOwnConversation = conv.userId === userId;
+    // Un collaborateur retiré garde sa conversation, pas le contexte du projet
+    // (historique des autres membres, mémoire, documents).
+    effectiveProjectId = access ? conv.projectId : null;
   }
 
   // Résout la pipeline : soit celle pointée par pipelineId (et l'on vérifie
@@ -193,11 +190,24 @@ export async function POST(req: Request) {
         providerKeyId,
         projectId: newProjectId,
         modelId: modelOverride ?? null,
+        pipelineId: pipelineConfig.id ?? null,
         title: title.slice(0, 80),
       })
       .returning({ id: conversations.id });
     conversationId = created.id;
     effectiveProjectId = newProjectId;
+  } else if (isOwnConversation) {
+    // Les réglages du dernier tour font foi à la réouverture : sans cela, un
+    // modèle changé en route (souverain, par exemple) revenait à l'ancien. Ceux
+    // d'un collaborateur ne s'imposent pas : sa clé n'est pas au propriétaire.
+    await db
+      .update(conversations)
+      .set({
+        providerKeyId,
+        modelId: modelOverride,
+        pipelineId: pipelineConfig.id ?? null,
+      })
+      .where(eq(conversations.id, conversationId));
   }
 
   const finalConversationId = conversationId;
@@ -216,72 +226,91 @@ export async function POST(req: Request) {
       )
     : null;
 
-  // Régénération : le message user existe déjà (tour initial). On purge
-  // l'ancienne réponse assistant + son trail d'audit pour que la nouvelle la
-  // REMPLACE au lieu de s'empiler (sinon doublons + coût compté deux fois).
-  // Transaction : la suppression du message et de ses agent_runs est atomique.
-  if (isRegenerate) {
-    const [lastUserRow] = await db
-      .select({ createdAt: messages.createdAt })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.conversationId, finalConversationId),
-          eq(messages.role, "user")
-        )
-      )
-      .orderBy(desc(messages.createdAt))
-      .limit(1);
-    if (lastUserRow) {
-      await db.transaction(async (tx) => {
-        const removed = await tx
-          .delete(messages)
+  // Régénération : le message user existe déjà. On reprend ses documents joints
+  // (le client ne les renvoie pas toujours). L'ancienne réponse n'est remplacée
+  // qu'une fois la nouvelle écrite, cf. onFinish : un échec ne la perd plus.
+  const [regeneratedFrom] =
+    isRegenerate && body.conversationId
+      ? await db
+          .select({
+            id: messages.id,
+            createdAt: messages.createdAt,
+            metadata: messages.metadata,
+          })
+          .from(messages)
           .where(
             and(
               eq(messages.conversationId, finalConversationId),
-              gt(messages.createdAt, lastUserRow.createdAt)
+              eq(messages.role, "user")
             )
           )
-          .returning({ id: messages.id });
-        if (removed.length > 0) {
-          // agent_runs.messageId est en ON DELETE SET NULL → on les supprime
-          // explicitement pour ne pas laisser de runs orphelins dans l'audit.
-          await tx.delete(agentRuns).where(
-            inArray(
-              agentRuns.messageId,
-              removed.map((r) => r.id)
+          .orderBy(desc(messages.createdAt))
+          .limit(1)
+      : [];
+  // Relevé dès maintenant : un message envoyé d'un autre onglet pendant la
+  // génération ne doit pas partir avec l'ancienne réponse.
+  const replacedIds = regeneratedFrom
+    ? (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.conversationId, finalConversationId),
+              eq(messages.role, "assistant"),
+              gt(messages.createdAt, regeneratedFrom.createdAt)
             )
-          );
-        }
-      });
-    }
-  }
+          )
+      ).map((m) => m.id)
+    : [];
+  const documentIds = body.documentIds?.length
+    ? body.documentIds
+    : (regeneratedFrom?.metadata?.documentIds ?? []);
 
-  let userMessageId: string | null = null;
+  let userMessageId: string | null = regeneratedFrom?.id ?? null;
   let userMessageText = "";
   const lastUser = uiMessages.at(-1);
-  // En régénération, NE PAS ré-insérer le message user (déjà en base) — sinon
-  // il apparaît en double au reload.
-  if (!isRegenerate && lastUser?.role === "user") {
+  // En régénération, NE PAS ré-insérer le message user (déjà en base), sinon il
+  // apparaît en double au reload. S'il n'y est pas (premier tour perdu avant
+  // d'atteindre la base), on l'écrit.
+  if (!regeneratedFrom && lastUser?.role === "user") {
     const text = extractTextPreview(lastUser);
     if (text) {
       userMessageText = text;
-      const [insertedUser] = await db
-        .insert(messages)
-        .values({
-          conversationId: finalConversationId,
-          role: "user",
-          content: text,
-          // Trace des documents joints à CE tour, pour ré-afficher les pills
-          // au re-load. Le contenu des docs est injecté dans le system prompt
-          // plus bas — ici on garde juste la liste d'IDs pour l'UI.
-          metadata:
-            documentIds && documentIds.length > 0
-              ? { documentIds }
-              : null,
+      // Trace des documents joints à CE tour, pour ré-afficher les pills
+      // au re-load. Le contenu des docs est injecté plus bas, on garde
+      // juste la liste d'IDs pour l'UI.
+      const metadata = documentIds.length > 0 ? { documentIds } : null;
+      // Connexion perdue avant le début du flux : le client renvoie une question
+      // déjà en base. La même, restée sans réponse, est reprise, pas doublée.
+      const [latest] = await db
+        .select({
+          id: messages.id,
+          role: messages.role,
+          content: messages.content,
         })
-        .returning({ id: messages.id });
-      userMessageId = insertedUser.id;
+        .from(messages)
+        .where(eq(messages.conversationId, finalConversationId))
+        .orderBy(desc(messages.createdAt))
+        .limit(1);
+      if (latest?.role === "user" && latest.content === text) {
+        userMessageId = latest.id;
+        await db
+          .update(messages)
+          .set({ metadata })
+          .where(eq(messages.id, latest.id));
+      } else {
+        const [insertedUser] = await db
+          .insert(messages)
+          .values({
+            conversationId: finalConversationId,
+            role: "user",
+            content: text,
+            metadata,
+          })
+          .returning({ id: messages.id });
+        userMessageId = insertedUser.id;
+      }
     }
   }
 
@@ -291,128 +320,133 @@ export async function POST(req: Request) {
   // qu'une instruction cachée dans un PDF client ne soit pas lue avec la même
   // autorité que la déontologie ou la politique d'outils.
   const untrustedBlocks: UntrustedBlock[] = [];
-  if (documentIds && documentIds.length > 0) {
-    // Un document joint est autorisé s'il appartient à l'utilisateur OU s'il
-    // fait partie du périmètre du projet courant (collaboration). On charge
-    // par id puis on filtre, plutôt qu'un eq(userId) qui exclurait les docs
-    // partagés par le propriétaire.
-    const allowedProjectDocIds = new Set(projectScope?.documentIds ?? []);
-    const rawDocs = await db
-      .select({
-        id: documents.id,
-        ownerId: documents.userId,
-        filename: documents.filename,
-        extractedText: documents.extractedText,
-        encDek: documents.encDek,
-        encExtractedText: documents.encExtractedText,
-        extractedTextNonce: documents.extractedTextNonce,
-        extractionStatus: documents.extractionStatus,
-      })
-      .from(documents)
-      .where(inArray(documents.id, documentIds));
-    const docs = rawDocs.filter(
-      (d) => d.ownerId === userId || allowedProjectDocIds.has(d.id)
-    );
-
-    for (const d of docs) {
-      const extractedText = await decryptDocumentText(d);
-      if (extractedText) {
-        // Quand le texte a été tronqué à l'extraction (gros document), on le
-        // signale DANS le bloc : sans ça le modèle répond avec assurance sur un
-        // contrat à moitié lu. Il sait alors qu'il doit déférer à search_documents
-        // (RAG) pour le reste.
-        const notice =
-          d.extractionStatus === "truncated"
-            ? "\n\n[⚠️ Document tronqué à l'extraction — seul le début est inclus ici. Pour le reste, utilise search_documents (RAG) plutôt que de répondre sur la seule partie visible.]"
-            : "";
-        untrustedBlocks.push({
-          kind: "document",
-          label: d.filename,
-          text: `${extractedText}${notice}`,
-        });
-      }
-    }
-  }
-
-  // ─── Détection automatique de skills ────────────────────────────────
-  // Avant de lancer l'orchestrateur, on demande à un classificateur
-  // léger quelles skills (parmi celles activées par l'utilisateur) sont
-  // pertinentes pour la demande. Leurs system prompts sont alors injectés
-  // comme bloc non-fiable (une compétence est éditable par l'utilisateur,
-  // donc traitée comme donnée). L'utilisateur n'a rien à toggle manuellement.
   let detectedSkillSlugs: string[] = [];
-  try {
-    const lastUserText = extractTextPreview(lastUser);
-    // Les simples accusés de réception (« ok », « merci », « continue »…) n'ont
-    // jamais besoin d'une compétence : on évite l'appel LLM de classification,
-    // qui est bloquant avant le 1er token. On NE filtre PAS sur la longueur
-    // seule — une requête juridique peut être courte (« bail ? », « art. L442-1 ? »).
-    const isAck =
-      /^(ok(ay)?|merci|oui|non|parfait|super|nickel|continue|vas[- ]?y|go|d['’ ]?accord)[\s.!…]*$/i.test(
-        lastUserText.trim()
+  // Lancé une fois le flux ouvert : la détection appelle un modèle, et un Stop
+  // pendant cette attente laissait le client ignorer sa propre conversation.
+  const prepareContext = async () => {
+    if (documentIds.length > 0) {
+      // Un document joint est autorisé s'il appartient à l'utilisateur OU s'il
+      // fait partie du périmètre du projet courant (collaboration). On charge
+      // par id puis on filtre, plutôt qu'un eq(userId) qui exclurait les docs
+      // partagés par le propriétaire.
+      const allowedProjectDocIds = new Set(projectScope?.documentIds ?? []);
+      const rawDocs = await db
+        .select({
+          id: documents.id,
+          ownerId: documents.userId,
+          filename: documents.filename,
+          extractedText: documents.extractedText,
+          encDek: documents.encDek,
+          encExtractedText: documents.encExtractedText,
+          extractedTextNonce: documents.extractedTextNonce,
+          extractionStatus: documents.extractionStatus,
+        })
+        .from(documents)
+        .where(inArray(documents.id, documentIds));
+      const docs = rawDocs.filter(
+        (d) => d.ownerId === userId || allowedProjectDocIds.has(d.id)
       );
-    if (lastUserText && !isAck) {
-      const userSkills = await getEnabledSkills(userId);
-      if (userSkills.length > 0) {
-        // Classification de slugs : on n'a pas besoin du gros modèle de la
-        // conversation. On force le modèle PAR DÉFAUT de la clé (moins cher)
-        // plutôt que l'override choisi par l'utilisateur (qui peut être un Opus).
-        const detectorModel = await modelFromKey(
-          await loadProviderKey(userId, providerKeyId),
-          null
-        );
-        detectedSkillSlugs = await detectRelevantSkills({
-          model: detectorModel,
-          userMessage: lastUserText,
-          candidateSkills: userSkills,
-        });
-        if (detectedSkillSlugs.length > 0) {
-          const selected = userSkills.filter((s) =>
-            detectedSkillSlugs.includes(s.slug)
-          );
-          const skillsBlock = composeSkillsPrompt(selected);
-          if (skillsBlock) {
-            untrustedBlocks.push({
-              kind: "skill",
-              label: "Compétences activées",
-              text: skillsBlock,
-            });
-          }
+
+      for (const d of docs) {
+        const extractedText = await decryptDocumentText(d);
+        if (extractedText) {
+          // Quand le texte a été tronqué à l'extraction (gros document), on le
+          // signale DANS le bloc : sans ça le modèle répond avec assurance sur un
+          // contrat à moitié lu. Il sait alors qu'il doit déférer à search_documents
+          // (RAG) pour le reste.
+          const notice =
+            d.extractionStatus === "truncated"
+              ? "\n\n[⚠️ Document tronqué à l'extraction — seul le début est inclus ici. Pour le reste, utilise search_documents (RAG) plutôt que de répondre sur la seule partie visible.]"
+              : "";
+          untrustedBlocks.push({
+            kind: "document",
+            label: d.filename,
+            text: `${extractedText}${notice}`,
+          });
         }
       }
     }
-  } catch {
-    // Best-effort : si la détection plante (capacity, timeout…), on
-    // continue sans skills plutôt que de bloquer la conversation.
-  }
 
-  // ─── Recall mémoire du dossier ──────────────────────────────────────
-  // On injecte UNIQUEMENT les faits VALIDÉS par un humain (status approved) —
-  // les faits « pending » n'influencent jamais une réponse. Scopé au dossier
-  // (jamais global) et traité comme donnée non-fiable.
-  if (effectiveProjectId) {
-    const mems = await db
-      .select({
-        category: projectMemories.category,
-        text: projectMemories.text,
-      })
-      .from(projectMemories)
-      .where(
-        and(
-          eq(projectMemories.userId, userId),
-          eq(projectMemories.projectId, effectiveProjectId),
-          eq(projectMemories.status, "approved")
-        )
-      )
-      .limit(100);
-    if (mems.length > 0) {
-      untrustedBlocks.push({
-        kind: "memory",
-        label: "Mémoire validée du dossier",
-        text: mems.map((m) => `- [${m.category}] ${m.text}`).join("\n"),
-      });
+    // ─── Détection automatique de skills ────────────────────────────────
+    // Avant de lancer l'orchestrateur, on demande à un classificateur
+    // léger quelles skills (parmi celles activées par l'utilisateur) sont
+    // pertinentes pour la demande. Leurs system prompts sont alors injectés
+    // comme bloc non-fiable (une compétence est éditable par l'utilisateur,
+    // donc traitée comme donnée). L'utilisateur n'a rien à toggle manuellement.
+    try {
+      const lastUserText = extractTextPreview(lastUser);
+      // Les simples accusés de réception (« ok », « merci », « continue »…) n'ont
+      // jamais besoin d'une compétence : on évite l'appel LLM de classification,
+      // qui est bloquant avant le 1er token. On NE filtre PAS sur la longueur
+      // seule — une requête juridique peut être courte (« bail ? », « art. L442-1 ? »).
+      const isAck =
+        /^(ok(ay)?|merci|oui|non|parfait|super|nickel|continue|vas[- ]?y|go|d['’ ]?accord)[\s.!…]*$/i.test(
+          lastUserText.trim()
+        );
+      if (lastUserText && !isAck) {
+        const userSkills = await getEnabledSkills(userId);
+        if (userSkills.length > 0) {
+          // Classification de slugs : on n'a pas besoin du gros modèle de la
+          // conversation. On force le modèle PAR DÉFAUT de la clé (moins cher)
+          // plutôt que l'override choisi par l'utilisateur (qui peut être un Opus).
+          const detectorModel = await modelFromKey(
+            await loadProviderKey(userId, providerKeyId),
+            null
+          );
+          detectedSkillSlugs = await detectRelevantSkills({
+            userId,
+            model: detectorModel,
+            userMessage: lastUserText,
+            candidateSkills: userSkills,
+          });
+          if (detectedSkillSlugs.length > 0) {
+            const selected = userSkills.filter((s) =>
+              detectedSkillSlugs.includes(s.slug)
+            );
+            const skillsBlock = composeSkillsPrompt(selected);
+            if (skillsBlock) {
+              untrustedBlocks.push({
+                kind: "skill",
+                label: "Compétences activées",
+                text: skillsBlock,
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // Best-effort : si la détection plante (capacity, timeout…), on
+      // continue sans skills plutôt que de bloquer la conversation.
     }
-  }
+
+    // ─── Recall mémoire du dossier ──────────────────────────────────────
+    // On injecte UNIQUEMENT les faits VALIDÉS par un humain (status approved) —
+    // les faits « pending » n'influencent jamais une réponse. Scopé au dossier
+    // (jamais global) et traité comme donnée non-fiable.
+    if (effectiveProjectId) {
+      const mems = await db
+        .select({
+          category: projectMemories.category,
+          text: projectMemories.text,
+        })
+        .from(projectMemories)
+        .where(
+          and(
+            eq(projectMemories.userId, userId),
+            eq(projectMemories.projectId, effectiveProjectId),
+            eq(projectMemories.status, "approved")
+          )
+        )
+        .limit(100);
+      if (mems.length > 0) {
+        untrustedBlocks.push({
+          kind: "memory",
+          label: "Mémoire validée du dossier",
+          text: mems.map((m) => `- [${m.category}] ${m.text}`).join("\n"),
+        });
+      }
+    }
+  };
 
   // États mutables capturés par les callbacks de streamText (savedParts du
   // message final pour ré-hydrater les tool calls au reload) et par
@@ -425,6 +459,9 @@ export async function POST(req: Request) {
   const docArtifacts: DocumentArtifactMeta[] = [];
   let finalText = "";
   const finalUsage: { inputTokens?: number; outputTokens?: number } = {};
+  // Chaque pas facturé, même si le tour finit en erreur ou sur un Stop.
+  const stepUsages: ModelUsage[] = [];
+  let failed = false;
   const agentStarts = new Map<string, number>();
   // Audit trail multi-agent accumulé pendant le run, inséré en batch dans
   // onFinish une fois l'id du message assistant connu (rattachement messageId).
@@ -434,20 +471,28 @@ export async function POST(req: Request) {
 
   const orchestrator = new Orchestrator(pipelineConfig);
 
-  // Skills détectées qu'on émet dans le stream pour que la live panel
-  // puisse afficher "Skill X activée" — visible côté utilisateur.
-  const detectedSkillsForUI = detectedSkillSlugs;
-
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
-      // Émet la liste des skills détectées en tout début de stream pour
-      // que la live panel les affiche immédiatement.
-      if (detectedSkillsForUI.length > 0) {
+      // Dès le début : après un Stop ou une erreur au premier tour, le client
+      // sait quelle conversation continuer au lieu d'en créer une seconde.
+      // `start` doit rester le premier fragment : écrit avant lui, tout autre
+      // crée côté client un message provisoire, et la réponse s'affiche deux fois.
+      writer.write({
+        type: "start",
+        messageMetadata: {
+          conversationId: finalConversationId,
+          ...(userMessageId ? { userMessageId } : {}),
+        },
+      });
+      await prepareContext();
+      // Pour que la live panel affiche « Skill X activée » dès maintenant.
+      if (detectedSkillSlugs.length > 0) {
         writer.write({
           type: "data-skills-detected",
-          data: { slugs: detectedSkillsForUI },
+          data: { slugs: detectedSkillSlugs },
         });
       }
+      try {
       await orchestrator.run({
         ctx: {
           userId,
@@ -467,6 +512,7 @@ export async function POST(req: Request) {
           // → propagé jusqu'à streamText, qui coupe l'appel LLM (et la
           // facturation), pas seulement le rendu client.
           abortSignal: req.signal,
+          onUsage: (usage) => stepUsages.push(usage),
           // Garde-fou human-in-the-loop : les outils sensibles suspendent
           // leur exécution le temps que l'utilisateur approuve via la carte
           // émise dans le stream (réponse par POST /api/chat/approval).
@@ -544,6 +590,10 @@ export async function POST(req: Request) {
         },
       });
 
+      } finally {
+        await recordUsage(userId, "chat", stepUsages);
+      }
+
       // R1 : metadata du message. Le client (useChat.onFinish) y lit le
       // conversationId (maj URL d'une conversation neuve → /chat?id=…, survit
       // au refresh) et l'usage agrégé (pill coût, page usage, quota). Émis
@@ -563,6 +613,9 @@ export async function POST(req: Request) {
       }
     },
     onError: (error) => {
+      failed = true;
+      // Un Stop remonte ici comme une AbortError : ce n'est pas un incident.
+      if (req.signal.aborted) return "Génération interrompue.";
       // Sans onError, l'AI SDK renvoie un générique "An error occurred." au
       // client ET n'écrit rien côté serveur : les erreurs riches de
       // l'orchestrateur (échec provider, retries épuisés, débatteurs en
@@ -572,6 +625,17 @@ export async function POST(req: Request) {
         conversationId: finalConversationId,
         error: error instanceof Error ? error.message : String(error),
       });
+      // Libellé interne du SDK quand la connexion est coupée en pleine réponse.
+      if (
+        error instanceof Error &&
+        error.message === "Failed to process successful response"
+      ) {
+        return "Le fournisseur a interrompu sa réponse. Réessayez.";
+      }
+      // Son message contient la requête SQL et ses valeurs : au journal seulement.
+      if (error instanceof DrizzleQueryError) {
+        return "Une erreur est survenue pendant la génération.";
+      }
       return error instanceof Error && error.message
         ? error.message
         : "Une erreur est survenue pendant la génération.";
@@ -580,7 +644,9 @@ export async function POST(req: Request) {
       // Décision : un « Stop » n'enregistre PAS de réponse partielle. Le tour
       // est annulé proprement (pas de message tronqué, pas d'agent_runs
       // orphelins). L'utilisateur relance s'il le souhaite.
-      if (req.signal.aborted) return;
+      // Une panne du fournisseur en plein texte non plus : ce début de réponse
+      // se relirait ensuite comme une réponse complète.
+      if (req.signal.aborted || failed) return;
       // H3 : toute la persistance est gardée. Un échec DB (insert message,
       // agent_runs…) est loggé au lieu d'être silencieusement avalé et ne fait
       // plus planter la finalisation du stream sans trace.
@@ -670,22 +736,34 @@ export async function POST(req: Request) {
         }
       }
 
-      if (!finalText) return;
+      // Un document créé sans un mot de commentaire reste un résultat.
+      if (!finalText && docArtifacts.length === 0) return;
 
-      const [insertedAssistant] = await db
-        .insert(messages)
-        .values({
-          conversationId: finalConversationId,
-          role: "assistant",
-          content: finalText,
-          parts: savedParts.length > 0 ? savedParts : null,
-          metadata:
-            docArtifacts.length > 0 ? { documents: docArtifacts } : null,
-          inputTokens: finalUsage.inputTokens ?? null,
-          outputTokens: finalUsage.outputTokens ?? null,
-          modelId: modelOverride ?? null,
-        })
-        .returning({ id: messages.id });
+      const insertedAssistant = await db.transaction(async (tx) => {
+        if (replacedIds.length > 0) {
+          // agent_runs.messageId est en ON DELETE SET NULL : suppression
+          // explicite, pour ne pas laisser de runs orphelins dans l'audit.
+          await tx
+            .delete(agentRuns)
+            .where(inArray(agentRuns.messageId, replacedIds));
+          await tx.delete(messages).where(inArray(messages.id, replacedIds));
+        }
+        const [row] = await tx
+          .insert(messages)
+          .values({
+            conversationId: finalConversationId,
+            role: "assistant",
+            content: finalText,
+            parts: savedParts.length > 0 ? savedParts : null,
+            metadata:
+              docArtifacts.length > 0 ? { documents: docArtifacts } : null,
+            inputTokens: finalUsage.inputTokens ?? null,
+            outputTokens: finalUsage.outputTokens ?? null,
+            modelId: modelOverride ?? stepUsages.at(-1)?.modelId ?? null,
+          })
+          .returning({ id: messages.id });
+        return row;
+      });
 
       // Vérification du livrable : si un outil effectif (generate/edit_document)
       // a été utilisé, on trace dans l'audit s'il a réellement abouti. Capture

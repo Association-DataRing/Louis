@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import {
   IconArrowLeft,
   IconShield,
@@ -17,13 +17,13 @@ import {
   conversations,
   documents,
   projects,
-  messages,
   auditLog,
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/permissions";
 import { aggregateCosts, formatTotals } from "@/lib/providers/pricing";
 import { labelForAction } from "@/lib/audit/labels";
 import { Badge } from "@/components/ui/badge";
+import { usageRows } from "@/lib/usage/quota";
 
 export default async function AdminUserDetailPage({
   params,
@@ -64,21 +64,7 @@ export default async function AdminUserDetailPage({
         .from(projects)
         .where(eq(projects.userId, id))
         .then((r) => r[0]?.n ?? 0),
-      db
-        .select({
-          modelId: messages.modelId,
-          inputTokens: messages.inputTokens,
-          outputTokens: messages.outputTokens,
-        })
-        .from(messages)
-        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-        .where(
-          and(
-            eq(conversations.userId, id),
-            eq(messages.role, "assistant"),
-            gte(messages.createdAt, monthStart)
-          )
-        ),
+      usageRows({ userId: id, since: monthStart }),
       db
         .select({
           id: conversations.id,

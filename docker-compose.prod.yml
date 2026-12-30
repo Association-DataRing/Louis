@@ -15,13 +15,17 @@
 #   ENCRYPTION_KEY=…          openssl rand -base64 32 (chiffrement des clés)
 #   S3_SECRET_ACCESS_KEY=…    mot de passe MinIO interne
 # Optionnelles :
-#   LOUIS_VERSION=v0.1.0      tag d'image (défaut : latest)
+#   LOUIS_VERSION=0.3.0       tag d'image, sans « v » (défaut : latest)
 #   LOUIS_IMAGE=ghcr.io/…     registre alternatif (fork, miroir interne)
 #   LOUIS_PORT=3000           port d'écoute sur l'hôte
+#   AUTH_URL=https://…        adresse publique, dès qu'un proxy HTTPS est devant
+#   CRON_SECRET=…             active la purge des conversations (service `cron`)
+#   Les autres : docs/configuration/env-vars.md
 #
-# Mise à jour :
-#   docker compose -f docker-compose.prod.yml pull
-#   docker compose -f docker-compose.prod.yml up -d
+# Mise à jour : relancer l'installeur, ou ./update.sh. À la main :
+#   1. remplacer ce fichier par celui de la version visée
+#   2. docker compose -f docker-compose.prod.yml pull
+#   3. docker compose -f docker-compose.prod.yml up -d
 #   (le service `migrate` ré-applique le schéma avant le redémarrage de l'app)
 #
 # Seul le port de l'app est exposé sur l'hôte — Postgres, Redis, MinIO et
@@ -29,10 +33,18 @@
 # proxy TLS (Caddy/Nginx/Traefik) devant pour un accès distant.
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Sans limite, les journaux Docker finissent par remplir le disque de Postgres.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: louis
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
@@ -48,6 +60,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
     volumes:
       - louis-redis:/data
     healthcheck:
@@ -63,6 +76,7 @@ services:
   minio:
     image: ghcr.io/association-dataring/louis-minio:RELEASE.2026-12-16T00-00-00Z
     restart: unless-stopped
+    logging: *logging
     command: server /data
     environment:
       MINIO_ROOT_USER: louis
@@ -79,10 +93,13 @@ services:
   gotenberg:
     image: gotenberg/gotenberg:8
     restart: unless-stopped
+    logging: *logging
     command:
       - "gotenberg"
       - "--api-port=3000"
       - "--api-timeout=60s"
+    # Un document piégé ou énorme ne doit pas prendre la mémoire de Postgres.
+    mem_limit: 2g
     # LibreOffice ouvre des fichiers produits par du code non fiable : il n'a
     # accès ni à Internet, ni à la base, ni au stockage. Seule l'app le joint.
     networks: [rendu]
@@ -95,6 +112,7 @@ services:
   sandbox:
     image: ${LOUIS_IMAGE:-ghcr.io/association-dataring/louis}-sandbox:${LOUIS_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     init: true
     network_mode: none
     user: "0:1001"
@@ -111,13 +129,26 @@ services:
     volumes:
       - louis-sandbox:/run/sandbox
 
-  # One-shot : applique le schéma (pgvector + drizzle-kit push) puis sort.
+  # One-shot : applique le schéma (pgvector + scripts/migrate-schema.ts) puis sort.
   # L'app ne démarre qu'après sa réussite (service_completed_successfully).
   migrate:
     image: ${LOUIS_IMAGE:-ghcr.io/association-dataring/louis}-migrate:${LOUIS_VERSION:-latest}
     restart: "no"
+    logging: *logging
     environment:
       DATABASE_URL: postgresql://louis:${POSTGRES_PASSWORD}@postgres:5432/louis
+      LOUIS_ALLOW_DESTRUCTIVE_MIGRATION: ${LOUIS_ALLOW_DESTRUCTIVE_MIGRATION:-}
+      # Pour noter le modèle des passages indexés avant la 0.3.1.
+      LOUIS_EMBEDDING_BASE_URL: ${LOUIS_EMBEDDING_BASE_URL:-}
+      LOUIS_EMBEDDING_MODEL: ${LOUIS_EMBEDDING_MODEL:-}
+      # Pour les scripts de maintenance (rotation de clé, chiffrement différé).
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: eu-west-3
+      S3_BUCKET: louis
+      S3_ACCESS_KEY_ID: louis
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_FORCE_PATH_STYLE: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,6 +156,7 @@ services:
   app:
     image: ${LOUIS_IMAGE:-ghcr.io/association-dataring/louis}:${LOUIS_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     ports:
       - "${LOUIS_PORT:-3000}:3000"
     environment:
@@ -147,6 +179,21 @@ services:
       LOUIS_APPROVAL_TOOLS: ${LOUIS_APPROVAL_TOOLS-edit_document,mcp}
       AUTH_SECRET: ${AUTH_SECRET:?définir AUTH_SECRET dans .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?définir ENCRYPTION_KEY dans .env}
+      # Adresse publique (https://louis.cabinet.fr). En HTTPS, le cookie de
+      # session devient `Secure`. Vide = accès direct en HTTP.
+      AUTH_URL: ${AUTH_URL:-}
+      # Protège /api/cron/retention. Vide = purge désactivée.
+      CRON_SECRET: ${CRON_SECRET:-}
+      # Réglages facultatifs : vide = valeur par défaut (docs/configuration/env-vars.md).
+      RATE_LIMIT_CHAT_PER_MINUTE: ${RATE_LIMIT_CHAT_PER_MINUTE:-}
+      RATE_LIMIT_UPLOAD_PER_HOUR: ${RATE_LIMIT_UPLOAD_PER_HOUR:-}
+      RATE_LIMIT_LOGIN_PER_15MIN: ${RATE_LIMIT_LOGIN_PER_15MIN:-}
+      RATE_LIMIT_ACCOUNT_PER_15MIN: ${RATE_LIMIT_ACCOUNT_PER_15MIN:-}
+      RATE_LIMIT_TOTP_PER_15MIN: ${RATE_LIMIT_TOTP_PER_15MIN:-}
+      LOUIS_CONTEXT_BUDGET_TOKENS: ${LOUIS_CONTEXT_BUDGET_TOKENS:-}
+      LOUIS_MEMORY_EXTRACTION: ${LOUIS_MEMORY_EXTRACTION:-}
+      # OCR hors ligne : /tessdata, après y avoir copié fra.traineddata.gz.
+      TESSERACT_LANG_PATH: ${TESSERACT_LANG_PATH:-}
       # 1 = refuse aussi localhost et le réseau local dans les URL de providers
       # et de serveurs MCP (instance partagée entre plusieurs organisations).
       LOUIS_SSRF_STRICT: ${LOUIS_SSRF_STRICT:-}
@@ -158,10 +205,14 @@ services:
       LOUIS_EMBEDDING_BASE_URL: ${LOUIS_EMBEDDING_BASE_URL:-}
       LOUIS_EMBEDDING_MODEL: ${LOUIS_EMBEDDING_MODEL:-}
       LOUIS_EMBEDDING_API_KEY: ${LOUIS_EMBEDDING_API_KEY:-}
+    # Sous Linux, ce nom n'existe pas par défaut : il permet de joindre un
+    # Ollama ou vLLM lancé sur la machine hôte.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     # Groupe autorisé à se connecter à la socket du bac à sable.
     group_add: ["1001"]
     volumes:
       - louis-sandbox:/run/sandbox:ro
+      - louis-tessdata:/tessdata
     networks: [default, rendu]
     depends_on:
       migrate:
@@ -170,6 +221,30 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+
+  # Purge des conversations inactives, une fois par jour. Ne fait rien sans
+  # CRON_SECRET, ni tant que la durée de conservation n'est pas définie : voir
+  # « Purge des conversations » dans docs/configuration/env-vars.md.
+  cron:
+    # L'image de l'app, déjà téléchargée, sert ici pour son `wget`.
+    image: ${LOUIS_IMAGE:-ghcr.io/association-dataring/louis}:${LOUIS_VERSION:-latest}
+    restart: unless-stopped
+    logging: *logging
+    init: true
+    healthcheck: { disable: true }
+    environment:
+      CRON_SECRET: ${CRON_SECRET:-}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        [ -n "$$CRON_SECRET" ] || exec tail -f /dev/null
+        while :; do
+          if wget -q -O - --header "x-cron-secret: $$CRON_SECRET" --post-data "{}" http://app:3000/api/cron/retention
+          then echo; sleep 86400
+          else sleep 300
+          fi
+        done
+    depends_on: [app]
 
 networks:
   rendu:
@@ -180,3 +255,4 @@ volumes:
   louis-redis:
   louis-minio:
   louis-sandbox:
+  louis-tessdata:

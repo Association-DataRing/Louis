@@ -22,10 +22,10 @@ Sans au moins une clé provider active, le chat ne peut pas répondre.
 2. Cliquez **Ajouter une clé**, choisissez un provider, collez la clé
 3. Activez la clé (toggle **Actif**), puis testez la connexion
 
-**Commencez par Mistral** (🇫🇷) : c'est le seul provider qui fournit aussi
-les *embeddings* nécessaires à la recherche sémantique dans vos documents
-(RAG) en v0.1. Sans clé Mistral active, le chat fonctionne mais la
-recherche dans vos documents est limitée.
+**Commencez par Mistral** (🇫🇷) : la même clé sert au chat et à la recherche
+dans vos documents. Si votre cabinet a configuré un
+[modèle local](../configuration/providers.md#tout-garder-en-local),
+la recherche fonctionne sans clé Mistral.
 
 → Détail de chaque provider (souverains FR/UE, international, self-hosted) :
 [Configuration des providers](../configuration/providers.md).
@@ -41,9 +41,9 @@ conversation :
 - **Pappers** — base entreprises (SIREN, dirigeants, bénéficiaires
   effectifs). Clé sur [pappers.fr/api](https://www.pappers.fr/api).
 
-> Couverture réelle en v0.1 : **Légifrance** et **Pappers** sont
-> fonctionnels. Judilibre, JADE, INPI et BODACC sont prévus mais pas
-> encore implémentés — voir [État des fonctionnalités](../feature-status.md).
+> **Légifrance**, **Judilibre**, **BOFIP**, **BODACC** et **Pappers** sont
+> fonctionnels. JADE et INPI ne sont pas encore implémentés : voir
+> [État des fonctionnalités](../feature-status.md).
 
 → Pas à pas et tests : [Configuration des connecteurs](../configuration/connectors.md).
 
@@ -67,7 +67,7 @@ exactement ce que le modèle a reçu et renvoyé.
 2. Une fois importé, joignez-le à une conversation via l'icône trombone,
    ou laissez Louis le retrouver par recherche sémantique
 
-Avec une clé Mistral active, le document est découpé et indexé pour le
+Avec une clé Mistral active ou un modèle d'embedding local, le document est découpé et indexé pour le
 RAG. Sans, il reste consultable et joignable (son texte va alors dans le
 contexte du message).
 

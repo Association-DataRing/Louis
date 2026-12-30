@@ -16,6 +16,7 @@ import {
   computeCost,
   formatCost,
 } from "@/lib/providers/pricing";
+import { usageRows } from "@/lib/usage/quota";
 
 export default async function AdminOverviewPage() {
   await requireAdmin();
@@ -43,16 +44,7 @@ export default async function AdminOverviewPage() {
     db.select({ n: count() }).from(conversations).then((r) => r[0]?.n ?? 0),
     db.select({ n: count() }).from(projects).then((r) => r[0]?.n ?? 0),
     // Tokens du mois courant pour le coût agrégé cabinet
-    db
-      .select({
-        modelId: messages.modelId,
-        inputTokens: messages.inputTokens,
-        outputTokens: messages.outputTokens,
-      })
-      .from(messages)
-      .where(
-        and(eq(messages.role, "assistant"), gte(messages.createdAt, monthStart))
-      ),
+    usageRows({ since: monthStart }),
     // Top 5 utilisateurs par coût ce mois
     db
       .select({

@@ -46,7 +46,10 @@ export const projectMemories = pgTable(
     status: text("status").notNull().default("pending"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
-  (t) => [index("project_memories_project_idx").on(t.projectId, t.status)]
+  (t) => [
+    index("project_memories_project_idx").on(t.projectId, t.status),
+    index("project_memories_message_idx").on(t.sourceMessageId),
+  ]
 );
 
 export type ProjectMemory = typeof projectMemories.$inferSelect;

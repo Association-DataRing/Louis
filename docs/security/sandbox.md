@@ -62,7 +62,9 @@ configuration exacte de `docker-compose.prod.yml`. La CI le lance à chaque PR.
   `/admin/cabinet`, ou `LOUIS_SANDBOX_URL=` (vide) dans `.env`.
 - **Exiger une approbation avant chaque exécution** : ajouter `run_code` à
   `LOUIS_APPROVAL_TOOLS`. Cette variable remplace la liste par défaut :
-  `LOUIS_APPROVAL_TOOLS=edit_document,mcp,run_code`.
+  `LOUIS_APPROVAL_TOOLS=edit_document,mcp,run_code`. `mcp` couvre tous les
+  outils MCP. Pour n'en viser qu'un, recopier son nom exact depuis la liste
+  d'outils de l'éditeur d'agent.
 - **Machine lente** : `SANDBOX_RUN_SECONDS` sur le service `sandbox` allonge la
   durée maximale (60 par défaut, 120 au plus).
 

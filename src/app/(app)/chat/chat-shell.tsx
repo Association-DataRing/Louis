@@ -3,8 +3,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useChat } from "@ai-sdk/react";
+import { formatLocales, type Locale } from "@/i18n/config";
 import {
   AgentEventBadge,
   dedupeAgentEvents,
@@ -26,11 +27,13 @@ import { ComposerMenu } from "./composer-menu";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { toast } from "sonner";
 import rehypeHighlight from "rehype-highlight";
 import { LouisLogo } from "@/components/louis-logo";
 import { ModuleHelp } from "@/components/module-help";
 import { Dropzone, uploadDocument } from "@/components/dropzone";
 import { useSmoothText } from "@/lib/use-smooth-text";
+import { useServerSearch } from "@/lib/use-server-search";
 import { useStickToBottom } from "@/lib/use-stick-to-bottom";
 import { cn } from "@/lib/utils";
 import { ThinkingIndicator } from "./thinking-indicator";
@@ -50,6 +53,9 @@ import {
 } from "./assistant-message-actions";
 import { ModelPicker } from "./model-picker";
 import { editUserMessageAndTrim, forkConversation } from "./actions";
+import { searchAttachableDocuments } from "../search-actions";
+import { docUrlTransform, linkifyDocMentions } from "./linkify-docs";
+import { SESSION_EXPIRED, TOO_MANY_MESSAGES } from "./parse-chat-error";
 import { uiPartsFromSaved } from "@/lib/ai/saved-parts";
 import {
   documentArtifactsFromToolResult,
@@ -133,6 +139,14 @@ type Usage = {
   outputTokens: number;
 };
 
+/** Métadonnée de message émise par /api/chat (au début puis à la fin du flux). */
+type TurnMetadata = {
+  conversationId?: string;
+  /** Id en base du message utilisateur de ce tour. */
+  userMessageId?: string;
+  usage?: Usage;
+};
+
 type WorkflowOption = {
   id: string;
   name: string;
@@ -196,6 +210,8 @@ type Props = {
   initialUsage: Usage;
   /** Mapping slug → libellé des compétences activées (H4). */
   skillLabels?: Record<string, string>;
+  /** Le premier tour vient de créer cette conversation. */
+  onConversationCreated: (id: string) => void;
 };
 
 function toUIMessages(rows: Props["initialMessages"]): UIMessage[] {
@@ -215,52 +231,6 @@ function toUIMessages(rows: Props["initialMessages"]): UIMessage[] {
 function formatTokens(n: number): string {
   if (n < 1000) return `${n}`;
   return `${(n / 1000).toFixed(1)}k`;
-}
-
-// Escape les caractères regex spéciaux pour un littéral sûr.
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Détecte les mentions de noms de fichiers dans le texte de l'assistant et
- * les transforme en liens markdown protocole `louis-doc:<id>`. Le component
- * `a` custom de ReactMarkdown intercepte ces liens et les rend comme
- * boutons cliquables qui ouvrent le DocPanel.
- *
- * Utile parce que les tool calls (search_documents) ne sont pas persistés
- * en DB — au rechargement d'une conversation, seul le texte reste. Les
- * mentions de filename sont la trace la plus robuste qu'on peut récupérer.
- */
-function linkifyDocMentions(
-  raw: string,
-  docs: { id: string; filename: string }[]
-): string {
-  if (!docs.length) return raw;
-  // Tri par longueur décroissante : on traite d'abord les filenames longs
-  // pour éviter qu'un fichier "rapport.pdf" cannibalise "rapport_v2.pdf".
-  const sorted = [...docs].sort((a, b) => b.filename.length - a.filename.length);
-  let out = raw;
-  for (const d of sorted) {
-    if (!d.filename) continue;
-    const fn = escapeRegex(d.filename);
-    // 1) Lien markdown EXPLICITE du modèle [filename](url) → on réécrit le
-    //    href vers louis-doc: pour ouvrir le panneau (au lieu de naviguer
-    //    vers une URL souvent erronée). Couvre aussi les conversations
-    //    rechargées, où les tool parts ne sont plus là pour rendre la carte.
-    out = out.replace(
-      new RegExp(`\\[(${fn})\\]\\([^)]*\\)`, "g"),
-      `[$1](louis-doc:${d.id})`
-    );
-    // 2) Mention BRUTE du filename (hors lien) → rendue cliquable. On exclut
-    //    le texte déjà dans un lien (?<!\[ … ?!\]) pour ne pas ré-emballer ce
-    //    que l'étape 1 vient de produire.
-    out = out.replace(
-      new RegExp(`(?<!\\]\\()(?<!\\[)(${fn})(?!\\))(?!\\])`, "g"),
-      `[$1](louis-doc:${d.id})`
-    );
-  }
-  return out;
 }
 
 /** Traducteur next-intl (namespace `chat`) passé aux helpers module-level. */
@@ -441,7 +411,7 @@ function DocumentDownloadCard({
   const t = useTranslations("chat");
   const Icon = FORMAT_ICONS[format] ?? IconFile;
   return (
-    <div className="rounded-md border border-primary/30 bg-primary/5 px-4 py-3 max-w-[85%] flex items-center gap-3 transition-shadow hover:shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300">
+    <div className="rounded-md border border-primary/30 bg-primary/5 px-4 py-3 max-w-[85%] flex flex-wrap items-center gap-3 transition-shadow hover:shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300">
       <button
         type="button"
         onClick={onPreview}
@@ -454,7 +424,7 @@ function DocumentDownloadCard({
       <button
         type="button"
         onClick={onPreview}
-        className="min-w-0 flex-1 text-left"
+        className="min-w-0 flex-1 basis-40 text-left"
       >
         <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
           {title}
@@ -898,7 +868,10 @@ const AssistantMarkdownPart = memo(function AssistantMarkdownPart({
       // d'outils). `ignoreMissing` laisse les langages inconnus — dont notre
       // bloc spécial `edit` — en texte brut, donc l'interception EditCard
       // ci-dessous continue de fonctionner.
-      rehypePlugins={[[rehypeHighlight, { ignoreMissing: true, detect: true }]]}
+      // Pas de `detect` : deviner le langage à chaque image du flux coûtait
+      // plusieurs dizaines de ms par bloc sans langage déclaré.
+      rehypePlugins={[[rehypeHighlight, { ignoreMissing: true }]]}
+      urlTransform={docUrlTransform}
       components={{
         code: ({ className, children, ...rest }) => {
           const lang = (className ?? "").match(/language-(\w+)/)?.[1];
@@ -950,14 +923,14 @@ function DocLeaf({
   doc: DocumentOption;
   depth: number;
   selected: boolean;
-  onToggle: (id: string) => void;
+  onToggle: (doc: DocumentOption) => void;
 }) {
   return (
     <label
       className="flex items-center gap-2.5 py-1.5 pr-3 hover:bg-accent cursor-pointer rounded-md"
       style={{ paddingLeft: 12 + depth * 16 }}
     >
-      <Checkbox checked={selected} onCheckedChange={() => onToggle(doc.id)} />
+      <Checkbox checked={selected} onCheckedChange={() => onToggle(doc)} />
       <span className="flex-1 text-sm truncate">{doc.filename}</span>
     </label>
   );
@@ -981,7 +954,7 @@ function FolderNode({
   selected: string[];
   collapsed: Set<string>;
   toggleCollapse: (id: string) => void;
-  onToggle: (id: string) => void;
+  onToggle: (doc: DocumentOption) => void;
 }) {
   const isCollapsed = collapsed.has(folder.id);
   const subFolders = (childrenByParent.get(folder.id) ?? []).filter((f) =>
@@ -1062,9 +1035,11 @@ function DocPickerContent({
   documents: DocumentOption[];
   folders: FolderOption[];
   selected: string[];
-  onToggle: (id: string) => void;
+  onToggle: (doc: DocumentOption) => void;
 }) {
   const t = useTranslations("chat");
+  const [query, setQuery] = useState("");
+  const found = useServerSearch(query, searchAttachableDocuments);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const toggleCollapse = (id: string) =>
     setCollapsed((prev) => {
@@ -1118,6 +1093,11 @@ function DocPickerContent({
   const visibleRootFolders = rootFolders.filter((f) =>
     folderHasDocs(f.id, childrenByParent, docsByFolder)
   );
+  // Une recherche s'affiche à plat, sur TOUS les documents joignables : l'arbre
+  // ne contient que les plus récents.
+  const needle = query.trim().toLowerCase();
+  const matches =
+    found ?? documents.filter((d) => d.filename.toLowerCase().includes(needle));
 
   return (
     <div className="max-h-72 overflow-y-auto py-1">
@@ -1126,7 +1106,33 @@ function DocPickerContent({
         <p className="text-[10px] text-muted-foreground mt-0.5">
           {t("composer.attachToPromptHint")}
         </p>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("composer.searchDocuments")}
+          aria-label={t("composer.searchDocuments")}
+          className="mt-2 w-full rounded-md border border-input bg-background px-2 py-1.5 text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        />
       </div>
+      {needle ? (
+        <div className="p-1">
+          {matches.map((doc) => (
+            <DocLeaf
+              key={doc.id}
+              doc={doc}
+              depth={0}
+              selected={selected.includes(doc.id)}
+              onToggle={onToggle}
+            />
+          ))}
+          {matches.length === 0 && (
+            <p className="px-3 py-2 text-xs text-muted-foreground">
+              {t("composer.noDocumentFound")}
+            </p>
+          )}
+        </div>
+      ) : (
       <div className="p-1">
         {visibleRootFolders.map((f) => (
           <FolderNode
@@ -1151,6 +1157,7 @@ function DocPickerContent({
           />
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -1183,10 +1190,22 @@ type MessageRowProps = {
   onSaveEditing: (messageId: string, draftText: string) => void;
   onChangeDraft: (value: string) => void;
   onOpenTheatre: (messageId: string) => void;
+  /** Dernier message du fil : seule réponse que « Régénérer » remplace. */
+  isLast: boolean;
   onRegenerateCurrent: () => void;
   onRegenerateWithModel: (modelKey: string) => void;
-  /** Forke la conversation jusqu'à ce message inclus (undefined si non forkable). */
-  onFork?: () => void;
+  /** Rang (à partir de 1) du message dans le fil, pour le fork. */
+  position: number;
+  /** Forke la conversation jusqu'à ce message inclus (undefined si non forkable).
+   * Référence stable, commune à toutes les lignes : une fonction par ligne
+   * neutralisait le memo. */
+  onFork?: (
+    messageId: string,
+    upToCount: number,
+    questionId: string | null
+  ) => void;
+  /** Id en base de la question à laquelle ce message répond. */
+  questionId: string | null;
 };
 
 /**
@@ -1219,9 +1238,12 @@ const MessageRow = memo(function MessageRow({
   onSaveEditing,
   onChangeDraft,
   onOpenTheatre,
+  isLast,
   onRegenerateCurrent,
   onRegenerateWithModel,
+  position,
   onFork,
+  questionId,
 }: MessageRowProps) {
   const isUser = m.role === "user";
   const t = useTranslations("chat");
@@ -1296,7 +1318,9 @@ const MessageRow = memo(function MessageRow({
   return (
     <div
       aria-label={isUser ? t("composer.you") : t("composer.assistant")}
-      className={`flex flex-col gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300 ${isUser ? "items-end" : "items-start group/msg"}`}
+      // content-visibility : le navigateur ne met en page que les lignes proches
+      // de l'écran. La marge interne (compensée) évite de rogner ombres et focus.
+      className={`-mx-2 px-2 -my-1 py-1 [content-visibility:auto] [contain-intrinsic-size:auto_200px] flex flex-col gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300 ${isUser ? "items-end" : "items-start group/msg"}`}
     >
       {/* Wrapper d'étapes : utile UNIQUEMENT pour pipelines
           multi-agents (2+ agents distincts). En mode chat-simple
@@ -1380,7 +1404,11 @@ const MessageRow = memo(function MessageRow({
                     value={editingDraft}
                     onChange={(e) => onChangeDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Escape") onCancelEditing();
+                      if (e.key === "Escape") {
+                        // Sinon la même touche arrêterait aussi la génération.
+                        e.preventDefault();
+                        onCancelEditing();
+                      }
                       if (
                         (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ||
                         (e.key === "Enter" && !e.shiftKey)
@@ -1456,7 +1484,7 @@ const MessageRow = memo(function MessageRow({
                     disabled={isBusy}
                     title={t("composer.editQuestion")}
                     aria-label={t("composer.editQuestion")}
-                    className="opacity-0 group-hover/user:opacity-100 focus:opacity-100 inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-opacity disabled:opacity-0 mt-1"
+                    className="opacity-0 group-hover/user:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-opacity disabled:opacity-0 mt-1"
                   >
                     <IconPencil className="size-3.5" />
                   </button>
@@ -1536,16 +1564,18 @@ const MessageRow = memo(function MessageRow({
       {/* Actions au survol du message assistant — masquées
           pendant le streaming et sur les messages user. */}
       {!isUser && !isLive && (
-        <div className="opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity -mt-1">
+        <div className="opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity -mt-1">
           <AssistantMessageActions
             text={extractTextFromParts(
               m.parts as { type: string; text?: string }[]
             )}
             currentModelId={selectedModelValue}
             availableModels={assistantActionModels}
-            onRegenerate={onRegenerateCurrent}
-            onRegenerateWith={onRegenerateWithModel}
-            onFork={onFork}
+            onRegenerate={isLast ? onRegenerateCurrent : undefined}
+            onRegenerateWith={isLast ? onRegenerateWithModel : undefined}
+            onFork={
+              onFork ? () => onFork(m.id, position, questionId) : undefined
+            }
             disabled={isBusy}
           />
         </div>
@@ -1554,7 +1584,54 @@ const MessageRow = memo(function MessageRow({
   );
 });
 
+/**
+ * Remonte le chat (état useChat neuf) quand la page change de conversation,
+ * sauf quand c'est lui qui vient de créer celle de l'URL : au premier tour,
+ * passer de /chat à /chat?id=… doit garder le flux en cours, la saisie, les
+ * pièces jointes et l'équipe choisie.
+ */
 export function ChatShell({
+  routeKey,
+  ...props
+}: Omit<Props, "onConversationCreated"> & {
+  /** Identifie la conversation (ou le nouveau chat) demandée par l'URL. */
+  routeKey: string;
+}) {
+  const [view, setView] = useState({
+    routeKey,
+    createdId: null as string | null,
+    mount: 0,
+  });
+  if (routeKey !== view.routeKey) {
+    const created = routeKey === view.createdId;
+    setView({
+      routeKey,
+      createdId: created ? routeKey : null,
+      mount: created ? view.mount : view.mount + 1,
+    });
+  }
+  const handleCreated = useCallback(
+    (id: string) => setView((v) => ({ ...v, createdId: id })),
+    []
+  );
+  return (
+    <ChatSession
+      key={view.mount}
+      {...props}
+      onConversationCreated={handleCreated}
+    />
+  );
+}
+
+/** Refus de Louis lui-même, à distinguer de ceux du fournisseur. */
+const chatFetch: typeof fetch = async (input, init) => {
+  const res = await fetch(input, init);
+  if (res.status === 401) throw new Error(SESSION_EXPIRED);
+  if (res.status === 429) throw new Error(TOO_MANY_MESSAGES);
+  return res;
+};
+
+function ChatSession({
   providerKeys,
   initialProviderKeyId,
   initialModelId,
@@ -1571,12 +1648,15 @@ export function ChatShell({
   enabledModels,
   initialUsage,
   skillLabels = {},
+  onConversationCreated,
 }: Props) {
   const t = useTranslations("chat");
+  const formatLocale = formatLocales[useLocale() as Locale];
   const router = useRouter();
   const [providerKeyId, setProviderKeyId] = useState(initialProviderKeyId);
   // Sélection de pipeline orchestrateur. Priorité :
-  // 1. initialPipelineId (deep-link depuis /board "Essayer")
+  // 1. initialPipelineId (équipe de la conversation, ou deep-link depuis
+  //    /board "Essayer")
   // 2. preset "chat-simple"
   // 3. première pipeline disponible
   const defaultPipelineId =
@@ -1634,7 +1714,8 @@ export function ChatShell({
   // qui apparaît dans le store useChat (l'AI SDK génère l'ID côté client,
   // on ne le connaît pas avant que le message ne soit pushé).
   const pendingAttachmentsRef = useRef<string[]>([]);
-  // Documents téléversés à la volée via drag-and-drop. Ajoutés à
+  // Documents téléversés à la volée via drag-and-drop, ou trouvés par la
+  // recherche du picker. Ajoutés à
   // `availableDocuments` côté UI (picker + badges) sans round-trip au
   // server component. Au prochain render server (nouvelle conv, refresh)
   // ils repasseront naturellement par `availableDocuments`.
@@ -1643,7 +1724,7 @@ export function ChatShell({
   const [uploadError, setUploadError] = useState<string | null>(null);
   // Panneau document à droite (citation cliquée OU document auto-ouvert
   // après generate/edit_document). Persisté en sessionStorage pour survivre
-  // au remount qui se produit quand l'URL passe de /chat à /chat?id=xxx.
+  // à un rechargement de la page.
   //
   // useState init lazy lit sessionStorage côté client uniquement. Pour
   // éviter le hydration mismatch sur <aside>, on rend le panneau derrière
@@ -1655,13 +1736,8 @@ export function ChatShell({
     () => true,
     () => false
   );
-  // L'entrée sessionStorage embarque la conv d'origine du panel pour qu'on
-  // sache distinguer 2 situations au mount :
-  //  - Remount automatique pendant le 1er message d'une conv (URL passe de
-  //    /chat à /chat?id=xxx) : openDoc.conversationId === null, on garde
-  //    le panel et on lui adopte la nouvelle conv.
-  //  - Switch vers une autre conv via sidebar : openDoc.conversationId !==
-  //    currentConvId → on ferme le panel (purge sessionStorage).
+  // L'entrée sessionStorage embarque la conv d'origine du panel : en entrant
+  // dans une autre conversation, on ferme le panel (purge sessionStorage).
   const [openDoc, setOpenDocState] = useState<{
     documentId: string;
     targetText: string;
@@ -1675,12 +1751,7 @@ export function ChatShell({
         targetText: string;
         conversationId: string | null;
       };
-      // Si on entre dans une conv différente de celle qui a ouvert le panel,
-      // purge — sauf cas null → id (création de conv en cours).
-      if (
-        stored.conversationId !== null &&
-        stored.conversationId !== initialConversationId
-      ) {
+      if (stored.conversationId !== initialConversationId) {
         window.sessionStorage.removeItem("louis:openDoc");
         return null;
       }
@@ -1697,20 +1768,28 @@ export function ChatShell({
         if (next) {
           window.sessionStorage.setItem(
             "louis:openDoc",
-            JSON.stringify({ ...next, conversationId: initialConversationId })
+            JSON.stringify({ ...next, conversationId })
           );
         } else {
           window.sessionStorage.removeItem("louis:openDoc");
         }
       } catch {}
     },
-    [initialConversationId]
+    [conversationId]
+  );
+  // Vrai tant que l'éditeur du panneau porte des modifications non
+  // enregistrées : tout ce qui démonterait le panneau demande confirmation.
+  const docDirtyRef = useRef(false);
+  const confirmDiscardDoc = useCallback(
+    () => !docDirtyRef.current || window.confirm(t("docPanel.confirmDiscard")),
+    [t]
   );
   // Fermeture animée du DocPanel : on joue le slide-out (via la prop
   // `closing`) puis on démonte au bout de la durée d'anim. Sous
   // prefers-reduced-motion, on ferme directement (pas de délai mort).
   const [docClosing, setDocClosing] = useState(false);
   const closeDoc = useCallback(() => {
+    if (!confirmDiscardDoc()) return;
     if (
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -1723,18 +1802,19 @@ export function ChatShell({
       setOpenDoc(null);
       setDocClosing(false);
     }, 220);
-  }, [setOpenDoc]);
+  }, [setOpenDoc, confirmDiscardDoc]);
   // Adaptateur stable (signature ReactMarkdown/ToolPart → setOpenDoc) pour que
   // `React.memo(AssistantMarkdownPart)` ne se ré-invalide pas à chaque token :
   // les messages historiques ne re-rendent plus pendant le streaming.
   const handleOpenDoc = useCallback(
-    (documentId: string, targetText: string) =>
-      setOpenDoc({ documentId, targetText }),
-    [setOpenDoc]
+    (documentId: string, targetText: string) => {
+      if (confirmDiscardDoc()) setOpenDoc({ documentId, targetText });
+    },
+    [setOpenDoc, confirmDiscardDoc]
   );
   // Tracking des document_id déjà auto-ouverts dans le DocPanel pour ne
-  // pas réouvrir à chaque re-render. Survit au remount qui se produit
-  // quand l'URL passe de /chat à /chat?id=xxx via sessionStorage.
+  // pas réouvrir à chaque re-render. Survit au rechargement via
+  // sessionStorage.
   const lastAutoOpenedDocId = useRef<string | null>(
     typeof window !== "undefined"
       ? window.sessionStorage.getItem("louis:lastAutoOpenedDoc")
@@ -1769,14 +1849,18 @@ export function ChatShell({
   // Fallback historique : si l'utilisateur n'a aucun modèle ajouté
   // (situation transitoire ou nouveau provider non encore exploré), on
   // expose le catalogue curé du provider sélectionné — sinon picker vide.
-  const fallbackOptions = MODEL_CATALOG[selectedType].map((m) => ({
-    providerType: selectedType,
-    modelId: m.id,
-    label: m.label,
-    hint: m.hint ?? null,
-  }));
-  const unifiedModels =
-    allEnabledModels.length > 0 ? allEnabledModels : fallbackOptions;
+  const unifiedModels = useMemo(
+    () =>
+      allEnabledModels.length > 0
+        ? allEnabledModels
+        : MODEL_CATALOG[selectedType].map((m) => ({
+            providerType: selectedType,
+            modelId: m.id,
+            label: m.label,
+            hint: m.hint ?? null,
+          })),
+    [allEnabledModels, selectedType]
+  );
 
   // Pour le composer : trouve la clé provider à utiliser quand on
   // sélectionne un modèle. Priorité à la clé par défaut, sinon la
@@ -1871,7 +1955,7 @@ export function ChatShell({
   );
 
   const transport = useMemo(
-    () => new DefaultChatTransport({ api: "/api/chat" }),
+    () => new DefaultChatTransport({ api: "/api/chat", fetch: chatFetch }),
     []
   );
 
@@ -1899,12 +1983,7 @@ export function ChatShell({
     experimental_throttle: 50,
     onFinish: ({ message }) => {
       setStatusText(t("composer.statusDone"));
-      const meta = message?.metadata as
-        | { conversationId?: string; usage?: Usage }
-        | undefined;
-      if (meta?.conversationId && meta.conversationId !== conversationId) {
-        setConversationId(meta.conversationId);
-      }
+      const meta = message?.metadata as TurnMetadata | undefined;
       if (meta?.usage) {
         setUsage((u) => ({
           inputTokens: u.inputTokens + (meta.usage!.inputTokens ?? 0),
@@ -1914,16 +1993,47 @@ export function ChatShell({
     },
   });
 
+  // Le serveur annonce la conversation et l'id en base du message utilisateur
+  // dès le DÉBUT du flux : on les retient aussitôt (state ajusté pendant le
+  // rendu), pour qu'un Stop ou une erreur au premier tour n'oublie pas la
+  // conversation déjà créée.
+  const lastMessage = messages[messages.length - 1];
+  const turnMeta = lastMessage?.metadata as TurnMetadata | undefined;
+  if (turnMeta?.conversationId && turnMeta.conversationId !== conversationId) {
+    setConversationId(turnMeta.conversationId);
+  }
+  // Id client (AI SDK) → id en base des messages envoyés pendant la session.
+  const [storedIds, setStoredIds] = useState<Record<string, string>>({});
+  const lastUserId = messages.findLast((m) => m.role === "user")?.id ?? null;
+  if (
+    lastUserId &&
+    turnMeta?.userMessageId &&
+    storedIds[lastUserId] !== turnMeta.userMessageId
+  ) {
+    setStoredIds({ ...storedIds, [lastUserId]: turnMeta.userMessageId });
+  }
+
+  const questionIdAt = (index: number) => {
+    for (let i = index; i >= 0; i--) {
+      const { id, role } = messages[i];
+      if (role === "user") return storedIds[id] ?? id;
+    }
+    return null;
+  };
+
   useEffect(() => {
     if (!conversationId) return;
     const url = new URL(window.location.href);
     if (url.searchParams.get("id") === conversationId) return;
+    onConversationCreated(conversationId);
     // router.replace met à jour à la fois l'URL côté navigateur ET le router
     // Next (la sidebar peut donc lire le bon ?id via useSearchParams pour
     // highlight la conv active). { scroll: false } évite que la page remonte
     // en haut.
     router.replace(`/chat?id=${conversationId}`, { scroll: false });
-  }, [conversationId, router]);
+    // La barre latérale vit dans le layout, que replace() ne recharge pas.
+    router.refresh();
+  }, [conversationId, router, onConversationCreated]);
 
   // initialPrompt vient du deep-link "?prompt=" (CTA Essayer sur /board).
   // On le pré-remplit comme valeur initiale du composer, l'utilisateur
@@ -1956,10 +2066,12 @@ export function ChatShell({
   // Concaténation des documents disponibles côté serveur + ceux téléversés
   // pendant la session via drag-and-drop. Utilisé partout où on doit
   // résoudre un docId en filename (badges, picker, linkify).
-  const mergedDocuments = useMemo(
-    () => [...availableDocuments, ...localDocs],
-    [availableDocuments, localDocs]
-  );
+  const mergedDocuments = useMemo(() => {
+    // Un rafraîchissement de la page fait passer un document de `localDocs` à
+    // `availableDocuments` : ne pas le lister deux fois.
+    const known = new Set(availableDocuments.map((d) => d.id));
+    return [...localDocs.filter((d) => !known.has(d.id)), ...availableDocuments];
+  }, [availableDocuments, localDocs]);
 
   const handleDroppedFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
@@ -1989,7 +2101,7 @@ export function ChatShell({
           ids.includes(result.id) ? ids : [...ids, result.id]
         );
       } else {
-        setUploadError(`${file.name} — ${result.error}`);
+        setUploadError(`${file.name} : ${result.error}`);
       }
       setUploadingCount((n) => Math.max(0, n - 1));
     }
@@ -2019,7 +2131,8 @@ export function ChatShell({
         target?.tagName === "TEXTAREA" ||
         target?.getAttribute("contenteditable") === "true";
 
-      if (e.key === "Escape" && isBusy) {
+      // defaultPrevented : la touche a déjà fermé une fenêtre ou un menu.
+      if (e.key === "Escape" && isBusy && !e.defaultPrevented) {
         e.preventDefault();
         stop();
         return;
@@ -2082,6 +2195,22 @@ export function ChatShell({
     composerRef.current?.focus();
   }, []);
 
+  // Corps commun à toutes les requêtes du chat.
+  const requestBody = useMemo(
+    () => ({
+      providerKeyId,
+      conversationId,
+      modelOverride: modelId,
+      projectId: initialProjectId,
+      pipelineId,
+    }),
+    [providerKeyId, conversationId, modelId, initialProjectId, pipelineId]
+  );
+  // Rejouer un tour renvoie les documents de SA question : la pile du composer
+  // est vidée à l'envoi, le modèle répondait sans le contrat joint.
+  const replayedDocIds =
+    (lastUserId && attachmentsByMessageId[lastUserId]) || EMPTY_ATTACHMENTS;
+
   // `draftText` est passé en argument (au lieu de lire l'état editingDraft)
   // pour que ce callback reste stable à chaque frappe — sinon toutes les
   // lignes se re-rendraient pendant l'édition.
@@ -2096,11 +2225,11 @@ export function ChatShell({
     setEditError(null);
     const result = await editUserMessageAndTrim(
       conversationId,
-      messageId,
+      storedIds[messageId] ?? messageId,
       trimmed
-    );
-    if (!result.ok) {
-      setEditError(result.error);
+    ).catch(() => null);
+    if (!result?.ok) {
+      setEditError(t(`actionErrors.${result?.error ?? "failed"}`));
       return;
     }
     // Tronque côté client : on garde tout jusqu'au message édité inclus,
@@ -2125,24 +2254,19 @@ export function ChatShell({
     composerRef.current?.focus();
     regenerate({
       body: {
-        providerKeyId,
-        conversationId,
-        documentIds: attachedDocIds,
-        modelOverride: modelId,
-        projectId: initialProjectId,
-        pipelineId,
+        ...requestBody,
+        documentIds: attachmentsByMessageId[messageId] ?? EMPTY_ATTACHMENTS,
       },
     });
     },
     [
       conversationId,
-      providerKeyId,
-      attachedDocIds,
-      modelId,
-      initialProjectId,
-      pipelineId,
+      storedIds,
+      requestBody,
+      attachmentsByMessageId,
       regenerate,
       setMessages,
+      t,
     ]
   );
 
@@ -2150,25 +2274,25 @@ export function ChatShell({
   // d'un retry de la même requête. Les events agents, tool calls et docs
   // joints sont conservés via les paramètres body que l'orchestrateur lit.
   const handleRegenerateCurrent = useCallback(() => {
-    regenerate({
-      body: {
-        providerKeyId,
-        conversationId,
-        documentIds: attachedDocIds,
-        modelOverride: modelId,
-        projectId: initialProjectId,
-        pipelineId,
-      },
+    regenerate({ body: { ...requestBody, documentIds: replayedDocIds } });
+  }, [regenerate, requestBody, replayedDocIds]);
+
+  // « Réessayer » après une erreur. Si la question n'a jamais été enregistrée
+  // (requête refusée avant le flux), on la RENVOIE : une régénération suppose
+  // qu'elle est en base et la perdrait au rechargement.
+  function handleRetry() {
+    const stored =
+      !lastUserId ||
+      lastUserId in storedIds ||
+      initialMessageIds.has(lastUserId);
+    if (stored) {
+      handleRegenerateCurrent();
+      return;
+    }
+    sendMessage(undefined, {
+      body: { ...requestBody, documentIds: replayedDocIds },
     });
-  }, [
-    regenerate,
-    providerKeyId,
-    conversationId,
-    attachedDocIds,
-    modelId,
-    initialProjectId,
-    pipelineId,
-  ]);
+  }
 
   // Régénère avec un autre modèle. Switch le state model+provider à la
   // volée (pour que les futurs messages utilisent aussi ce modèle) puis
@@ -2184,42 +2308,35 @@ export function ChatShell({
       setModelId(mid);
       regenerate({
         body: {
-          providerKeyId: keyId ?? providerKeyId,
-          conversationId,
-          documentIds: attachedDocIds,
+          ...requestBody,
+          providerKeyId: keyId ?? requestBody.providerKeyId,
           modelOverride: mid,
-          projectId: initialProjectId,
-          pipelineId,
+          documentIds: replayedDocIds,
         },
       });
     },
-    [
-      findKeyForModel,
-      regenerate,
-      providerKeyId,
-      conversationId,
-      attachedDocIds,
-      initialProjectId,
-      pipelineId,
-    ]
+    [findKeyForModel, regenerate, requestBody, replayedDocIds]
   );
 
   // Forke la conversation jusqu'à un message donné (inclus), à la manière de
-  // la webui llama.cpp. On envoie l'ID du message ET sa position : l'ID est
-  // précis quand la conv a été rechargée (vrais IDs DB), mais pendant la
-  // session courante les IDs viennent de l'AI SDK et ne matchent pas la DB —
-  // le serveur retombe alors sur `upToCount`. La nouvelle conv s'ouvre.
+  // la webui llama.cpp. L'ID du message suffit quand la conv a été rechargée ;
+  // pendant la session, celui d'une réponse n'est pas celui de la base, et c'est
+  // la question du tour qui situe la coupe. La nouvelle conv s'ouvre.
   const handleForkMessage = useCallback(
-    (messageId: string, upToCount: number) => {
+    (messageId: string, upToCount: number, questionId: string | null) => {
       if (!conversationId) return;
       void forkConversation(conversationId, {
         upToMessageId: messageId,
+        questionId: questionId ?? undefined,
         upToCount,
-      }).then((result) => {
-        if (result.ok) router.push(`/chat?id=${result.id}`);
-      });
+      })
+        .catch(() => ({ ok: false as const, error: "failed" as const }))
+        .then((result) => {
+          if (result.ok) router.push(`/chat?id=${result.id}`);
+          else toast.error(t(`actionErrors.${result.error}`));
+        });
     },
-    [conversationId, router]
+    [conversationId, router, t]
   );
 
   function handleSubmit() {
@@ -2234,14 +2351,7 @@ export function ChatShell({
     sendMessage(
       { text: trimmed },
       {
-        body: {
-          providerKeyId,
-          conversationId,
-          documentIds: attachedDocIds,
-          modelOverride: modelId,
-          projectId: initialProjectId,
-          pipelineId,
-        },
+        body: { ...requestBody, documentIds: attachedDocIds },
       }
     );
     setInput("");
@@ -2250,9 +2360,8 @@ export function ChatShell({
     // Le doc reste accessible via le picker / la sidebar /documents s'il
     // est nécessaire pour un prochain message.
     setAttachedDocIds([]);
-    // Rend le focus au composer après envoi (le textarea reste monté ;
-    // simplement disabled pendant le stream → focus revient au prochain
-    // tour de saisie).
+    // Garde le focus : la question suivante se prépare pendant la réponse
+    // (handleSubmit refuse l'envoi tant que la génération court).
     composerRef.current?.focus();
   }
 
@@ -2474,6 +2583,8 @@ export function ChatShell({
       try {
         window.sessionStorage.setItem("louis:lastAutoOpenedDoc", d.documentId);
       } catch {}
+      // Jamais par-dessus une édition en cours : la carte du message suffit.
+      if (docDirtyRef.current) return;
       setOpenDoc({ documentId: d.documentId, targetText: "" });
       return;
     }
@@ -2559,13 +2670,12 @@ export function ChatShell({
                   onSaveEditing={saveEditing}
                   onChangeDraft={setEditingDraft}
                   onOpenTheatre={setTheatreMessageId}
+                  isLast={msgIdx === messages.length - 1}
                   onRegenerateCurrent={handleRegenerateCurrent}
                   onRegenerateWithModel={handleRegenerateWithModel}
-                  onFork={
-                    conversationId
-                      ? () => handleForkMessage(m.id, msgIdx + 1)
-                      : undefined
-                  }
+                  position={msgIdx + 1}
+                  questionId={questionIdAt(msgIdx)}
+                  onFork={conversationId ? handleForkMessage : undefined}
                 />
               );
             })}
@@ -2591,18 +2701,7 @@ export function ChatShell({
             {error && (
               <ChatErrorBanner
                 error={error}
-                onRetry={() => {
-                  regenerate({
-                    body: {
-                      providerKeyId,
-                      conversationId,
-                      documentIds: attachedDocIds,
-                      modelOverride: modelId,
-                      projectId: initialProjectId,
-                      pipelineId,
-                    },
-                  });
-                }}
+                onRetry={handleRetry}
               />
             )}
 
@@ -2750,8 +2849,7 @@ export function ChatShell({
               placeholder={t("composer.placeholder")}
               aria-label={t("composer.ariaLabel")}
               rows={1}
-              disabled={isBusy}
-              className="w-full resize-none rounded-t-2xl bg-transparent px-4 pt-3 pb-1 text-[15px] leading-[1.55] placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 max-h-[240px] overflow-y-auto"
+              className="w-full resize-none rounded-t-2xl bg-transparent px-4 pt-3 pb-1 text-[15px] leading-[1.55] placeholder:text-muted-foreground focus:outline-none max-h-[240px] overflow-y-auto"
             />
 
             <div className="flex items-center gap-1 px-2 pb-2 flex-wrap">
@@ -2822,13 +2920,18 @@ export function ChatShell({
                         documents={mergedDocuments}
                         folders={folders}
                         selected={attachedDocIds}
-                        onToggle={(id) =>
+                        onToggle={(doc) => {
+                          // Trouvé par la recherche : à mémoriser pour afficher
+                          // son nom (pastilles, liens).
+                          if (!mergedDocuments.some((d) => d.id === doc.id)) {
+                            setLocalDocs((prev) => [...prev, doc]);
+                          }
                           setAttachedDocIds((ids) =>
-                            ids.includes(id)
-                              ? ids.filter((x) => x !== id)
-                              : [...ids, id]
-                          )
-                        }
+                            ids.includes(doc.id)
+                              ? ids.filter((x) => x !== doc.id)
+                              : [...ids, doc.id]
+                          );
+                        }}
                       />
                     </div>
                   )}
@@ -2912,13 +3015,13 @@ export function ChatShell({
                           <div className="flex justify-between gap-3">
                             <dt className="text-muted-foreground">{t("usage.inputTokens")}</dt>
                             <dd className="tabular-nums">
-                              {usage.inputTokens.toLocaleString("fr-FR")}
+                              {usage.inputTokens.toLocaleString(formatLocale)}
                             </dd>
                           </div>
                           <div className="flex justify-between gap-3">
                             <dt className="text-muted-foreground">{t("usage.outputTokens")}</dt>
                             <dd className="tabular-nums">
-                              {usage.outputTokens.toLocaleString("fr-FR")}
+                              {usage.outputTokens.toLocaleString(formatLocale)}
                             </dd>
                           </div>
                           {cost && (
@@ -3005,6 +3108,7 @@ export function ChatShell({
         closing={docClosing}
         onClose={closeDoc}
         onReplace={(id) => setOpenDoc({ documentId: id, targetText: "" })}
+        dirtyRef={docDirtyRef}
       />
     )}
     </Dropzone>

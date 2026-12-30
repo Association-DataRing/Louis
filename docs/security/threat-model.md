@@ -18,23 +18,29 @@ Document complémentaire de [`../../SECURITY.md`](../../SECURITY.md).
 
 - **Risque** : un attaquant tente massivement des combos email/mot de
   passe.
-- **Mitigation** : rate-limit Redis 10 essais / 15 min par IP. Headers
+- **Mitigation** : rate-limit Redis 10 essais / 15 min par IP, et 20 échecs /
+  15 min par email sur tous les chemins de connexion. Un navigateur déjà
+  connecté au compte porte un cookie signé (« device cookie » de l'OWASP) et a
+  son propre compteur : un inconnu ne peut pas en bloquer le titulaire. Changer
+  de mot de passe ou retirer la 2FA annule ces cookies. Messages
   d'erreur génériques (`"Identifiants invalides"`) pour ne pas révéler
   l'existence d'un user.
 - **Audit** : chaque échec est loggué dans `audit_log` avec la raison
   (`unknown` / `inactive` / `bad_password`).
-- **Limite** : un attaquant distribué (botnet) contourne la limite par
-  IP. À v0.2 : lockout par identifiant + CAPTCHA progressive.
+- **Limite** : pendant une attaque, le titulaire ne peut pas se connecter depuis
+  un nouvel appareil. Sans Redis, elles sont comptées en mémoire, par processus.
 
 ### 2. Vol de session JWT
 
 - **Risque** : un attaquant intercepte le cookie session.
 - **Mitigation** :
-  - Cookie `httpOnly` + `secure` + `SameSite=Lax` (NextAuth defaults)
+  - Cookie `httpOnly` + `SameSite=Lax`, et `Secure` si `AUTH_URL` est en
+    `https://` (à définir derrière un proxy HTTPS)
   - HSTS imposé en prod par le middleware
   - JWT signé avec `AUTH_SECRET` aléatoire
-- **Limite** : aucun mécanisme de "revocation" de session — un JWT volé
-  reste valide jusqu'à expiration. À v0.2 : table de session révocables.
+- **Révocation** : changer ou réinitialiser le mot de passe, ou retirer la 2FA,
+  ferme toutes les sessions du compte. Un compte désactivé n'accède plus à rien.
+- **Limite** : on ne peut pas fermer une session sans toucher aux autres.
 
 ### 3. Élévation de privilèges (member → admin)
 

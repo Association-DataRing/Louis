@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { IconShieldLock } from "@tabler/icons-react";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { providerKeys, type ProviderKey } from "@/db/schema";
+import { providerKeys, type ProviderKeyView } from "@/db/schema";
 import { type ProviderType } from "@/lib/providers/catalog";
 import { ModuleHelp } from "@/components/module-help";
 import { ProviderCard } from "./provider-card";
@@ -40,12 +40,22 @@ export default async function ProvidersPage() {
   const userId = session.user.id;
 
   const allKeys = await db
-    .select()
+    // Colonnes listées une à une : ces lignes partent au navigateur, les secrets
+    // chiffrés n'ont rien à y faire.
+    .select({
+      id: providerKeys.id,
+      type: providerKeys.type,
+      label: providerKeys.label,
+      baseUrl: providerKeys.baseUrl,
+      isActive: providerKeys.isActive,
+      isDefault: providerKeys.isDefault,
+      lastTestStatus: providerKeys.lastTestStatus,
+    })
     .from(providerKeys)
     .where(eq(providerKeys.userId, userId))
     .orderBy(desc(providerKeys.isDefault), desc(providerKeys.createdAt));
 
-  const keysByType = new Map<ProviderType, ProviderKey[]>();
+  const keysByType = new Map<ProviderType, ProviderKeyView[]>();
   for (const k of allKeys) {
     if (!keysByType.has(k.type)) keysByType.set(k.type, []);
     keysByType.get(k.type)!.push(k);

@@ -37,6 +37,8 @@ export const documents = pgTable("documents", {
   // DocPanel. Null pour les uploads non-DOCX, ou si LibreOffice n'est pas
   // disponible côté serveur (auquel cas on retombe sur mammoth HTML).
   previewStorageKey: text("preview_storage_key"),
+  /** Nonce XChaCha de l'aperçu (même DEK que le fichier). NULL = aperçu en clair. */
+  previewNonce: text("preview_nonce"),
   // Extracted plain text — capped at ~500KB to stay within typical LLM context.
   // Alimente l'injection en prompt système ET le RAG (chunking + embeddings +
   // pgvector), en production — cf. lib/rag/*.

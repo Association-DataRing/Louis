@@ -44,12 +44,12 @@ Les seuls appels sortants sont vers :
 
 ### Que se passe-t-il si je perds `ENCRYPTION_KEY` ?
 
-Toutes les clés providers et identifiants connecteurs stockés en DB
-deviennent illisibles. Les utilisateurs devront les re-saisir.
+**Les documents chiffrés sont perdus définitivement**, ainsi que les clés de
+providers, de connecteurs et de serveurs MCP. Gardez une copie de cette clé hors
+du serveur.
 
-Les **autres données** (conversations, documents, audit log) restent
-lisibles — elles ne sont pas chiffrées en DB (mais le sont en backup via
-`BACKUP_PASSPHRASE`).
+Les conversations et le journal d'audit restent lisibles : ils ne sont pas
+chiffrés en base.
 
 Procédure de rotation détaillée :
 [`security/secret-rotation.md`](./security/secret-rotation.md).
@@ -73,19 +73,19 @@ Pour les sous-traitants :
 
 ### Pourquoi Mistral est-il "recommandé en premier" ?
 
-Parce que Mistral est le seul provider qui fournit aussi les
-**embeddings** nécessaires au RAG en v0.1 (`mistral-embed`, vecteurs
-de 1024 dimensions). Sans clé Mistral active, vous pouvez chatter avec
-n'importe quel provider mais la **recherche sémantique dans vos
-documents** est désactivée.
+Parce qu'une seule clé suffit alors pour le chat et pour les
+**embeddings**, qui servent à la recherche dans vos documents
+(`mistral-embed`, vecteurs de 1024 dimensions). Les passages de vos
+documents sont dans ce cas envoyés à Mistral pour être vectorisés.
 
-À v0.1.x : support des embeddings OpenAI et Cohere comme alternatives.
+Ce n'est pas obligatoire : un modèle local (Ollama, vLLM, TEI) fait le
+même travail sans que rien ne sorte. Voir
+[Tout garder en local](./configuration/providers.md#tout-garder-en-local).
 
 ### Les sub-APIs Judilibre / JADE / INPI / BODACC sont-elles supportées ?
 
-**Pas encore en v0.1.** Le manifeste les annonce, l'infrastructure PISTE
-est en place, mais seul `legifrance_search` est implémenté. Les autres
-sub-APIs arriveront en v0.1.x.
+**Judilibre et BODACC, oui**, comme Légifrance et BOFIP. BODACC ne demande pas
+de clé, les autres passent par PISTE. JADE et INPI ne sont pas implémentés.
 
 Cf. [`feature-status.md`](./feature-status.md) pour l'état précis.
 
@@ -101,8 +101,8 @@ hébergeur souverain (Scaleway, OVH, Outscale).
 
 ### Comment migrer mes données entre instances ?
 
-`pg_dump` + sync S3. Procédure dans
-[`admin/backups.md`](./admin/backups.md).
+`backup.sh` sur l'ancienne, `restore.sh` sur la nouvelle. Procédure dans
+[`admin/backups.md`](./admin/backups.md#restaurer-sur-une-nouvelle-machine).
 
 ### Y a-t-il une version SaaS hébergée ?
 
