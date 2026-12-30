@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, asc, eq, isNotNull, or } from "drizzle-orm";
 import {
   IconArrowLeft,
   IconTable,
@@ -63,7 +63,9 @@ export default async function TabularReviewDetailPage({
     })
     .from(tabularReviewRows)
     .innerJoin(documents, eq(documents.id, tabularReviewRows.documentId))
-    .where(eq(tabularReviewRows.reviewId, id));
+    .where(eq(tabularReviewRows.reviewId, id))
+    // Ordre fixe : la page se rafraîchit toutes les 2,5 s pendant l'analyse.
+    .orderBy(asc(documents.filename), asc(tabularReviewRows.id));
 
   const columns = (review.columns ?? []) as ReviewColumn[];
   const pendingCount = rows.filter(

@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   IconDots,
   IconDownload,
@@ -23,6 +23,7 @@ import {
   IconDatabase,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { formatLocales, type Locale } from "@/i18n/config";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
@@ -44,12 +45,31 @@ import {
 } from "./actions";
 import { moveDocumentToProject } from "../projects/actions";
 
+/** Ce que la liste affiche d'un document, sans son contenu ni ses clés. */
+export type DocumentListItem = Pick<
+  Document,
+  | "id"
+  | "filename"
+  | "contentType"
+  | "sizeBytes"
+  | "version"
+  | "parentDocumentId"
+  | "projectId"
+  | "folderId"
+  | "extractionStatus"
+  | "extractionError"
+  | "createdAt"
+> & {
+  /** Longueur du texte extrait, null s'il est absent ou chiffré. */
+  textLength: number | null;
+};
+
 type Props = {
-  entry: Document;
+  entry: DocumentListItem;
   projects?: { id: string; name: string }[];
   folders?: DocumentFolder[];
   /** Older revisions (v1, v2…) of the same family, oldest first. */
-  versions?: Document[];
+  versions?: DocumentListItem[];
   /** Nombre de chunks RAG indexés (transparence RAG). */
   chunkCount?: number;
   /** Indexé avec un autre modèle d'embedding que celui en vigueur. */
@@ -69,6 +89,7 @@ export function DocumentRow({
 }: Props) {
   const router = useRouter();
   const t = useTranslations("documents.row");
+  const formatLocale = formatLocales[useLocale() as Locale];
   const [pending, startTransition] = useTransition();
   const replaceRef = useRef<HTMLInputElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -212,12 +233,12 @@ export function DocumentRow({
         </div>
         <div className="text-xs text-muted-foreground mt-0.5">
           {formatBytes(entry.sizeBytes)} ·{" "}
-          {new Date(entry.createdAt).toLocaleDateString("fr-FR")}
-          {entry.extractedText && (
+          {new Date(entry.createdAt).toLocaleDateString(formatLocale)}
+          {!!entry.textLength && (
             <>
               {" · "}
               {t("charCount", {
-                count: Math.round(entry.extractedText.length / 1000),
+                count: Math.round(entry.textLength / 1000),
               })}
             </>
           )}
@@ -416,7 +437,7 @@ export function DocumentRow({
                     </Badge>
                     <span className="truncate">{v.filename}</span>
                     <span className="text-[10px]">
-                      {new Date(v.createdAt).toLocaleDateString("fr-FR")}
+                      {new Date(v.createdAt).toLocaleDateString(formatLocale)}
                     </span>
                     <span className="ml-auto shrink-0">
                       <VersionDiffButton

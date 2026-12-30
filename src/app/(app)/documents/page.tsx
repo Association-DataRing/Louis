@@ -10,14 +10,13 @@ import {
   documentChunks,
   documentFolders,
   projects,
-  type Document,
   type DocumentFolder,
 } from "@/db/schema";
 import { hasEmbeddingBackend, isStaleEmbedding } from "@/lib/rag/embed";
 import { Badge } from "@/components/ui/badge";
 import { UploadButton } from "./upload-button";
 import { ReindexAllButton } from "./reindex-all-button";
-import { DocumentRow } from "./document-row";
+import { DocumentRow, type DocumentListItem } from "./document-row";
 import { FolderRow } from "./folder-row";
 import { NewFolderButton } from "./new-folder-button";
 import { DocumentsDropzone } from "./documents-dropzone";
@@ -48,8 +47,23 @@ export default async function DocumentsPage({
     chunkCountRows,
     canEmbed,
   ] = await Promise.all([
+    // Colonnes listées une à une : ces lignes partent au navigateur, le texte
+    // extrait (jusqu'à 500 000 caractères) et les clés n'ont rien à y faire.
     db
-      .select()
+      .select({
+        id: documents.id,
+        filename: documents.filename,
+        contentType: documents.contentType,
+        sizeBytes: documents.sizeBytes,
+        version: documents.version,
+        parentDocumentId: documents.parentDocumentId,
+        projectId: documents.projectId,
+        folderId: documents.folderId,
+        extractionStatus: documents.extractionStatus,
+        extractionError: documents.extractionError,
+        createdAt: documents.createdAt,
+        textLength: sql<number | null>`length(${documents.extractedText})`,
+      })
       .from(documents)
       .where(eq(documents.userId, userId))
       .orderBy(desc(documents.createdAt)),
@@ -124,14 +138,14 @@ export default async function DocumentsPage({
   );
 
   // Group by version family inside this folder.
-  const families = new Map<string, Document[]>();
+  const families = new Map<string, DocumentListItem[]>();
   for (const d of docsHere) {
     const rootId = d.parentDocumentId ?? d.id;
     const list = families.get(rootId) ?? [];
     list.push(d);
     families.set(rootId, list);
   }
-  type FamilyView = { latest: Document; older: Document[] };
+  type FamilyView = { latest: DocumentListItem; older: DocumentListItem[] };
   const familyViews: FamilyView[] = Array.from(families.values()).map(
     (members) => {
       const sorted = [...members].sort((a, b) => b.version - a.version);
