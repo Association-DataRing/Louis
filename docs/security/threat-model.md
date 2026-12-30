@@ -30,7 +30,8 @@ Document complémentaire de [`../../SECURITY.md`](../../SECURITY.md).
 
 - **Risque** : un attaquant intercepte le cookie session.
 - **Mitigation** :
-  - Cookie `httpOnly` + `secure` + `SameSite=Lax` (NextAuth defaults)
+  - Cookie `httpOnly` + `SameSite=Lax`, et `Secure` si `AUTH_URL` est en
+    `https://` (à définir derrière un proxy HTTPS)
   - HSTS imposé en prod par le middleware
   - JWT signé avec `AUTH_SECRET` aléatoire
 - **Limite** : aucun mécanisme de "revocation" de session — un JWT volé
