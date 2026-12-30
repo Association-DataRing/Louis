@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -17,7 +17,9 @@ import { signOutAction } from "@/auth/actions";
 import { LouisLogo } from "@/components/louis-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PRIMARY_NAV } from "@/lib/navigation";
+import { useServerSearch } from "@/lib/use-server-search";
 import { ConversationItem } from "./chat/conversation-item";
+import { searchConversations } from "./search-actions";
 import { GettingStarted, type OnboardingState } from "./getting-started";
 
 type Conversation = {
@@ -31,12 +33,17 @@ type ProjectOption = { id: string; name: string };
 type Props = {
   user: { name: string; email: string; role: string };
   conversations: Conversation[];
+  /** Le serveur a d'autres conversations que celles de `conversations`. */
+  hasMoreConversations: boolean;
   projects: ProjectOption[];
   onboarding?: OnboardingState;
   onNavigate?: () => void;
   /** Forces open layout (used inside Sheet on mobile). */
   forceOpen?: boolean;
 };
+
+/** Conversations par page : celles que le layout charge d'emblée. */
+const PAGE_SIZE = 50;
 
 const STORAGE_KEY = "louis:sidebarOpen";
 const STORAGE_EVENT = "louis:sidebarOpen-change";
@@ -61,6 +68,7 @@ function getServerSnapshot(): string {
 export function SidebarContent({
   user,
   conversations,
+  hasMoreConversations,
   projects,
   onboarding,
   onNavigate,
@@ -73,6 +81,7 @@ export function SidebarContent({
   const persisted = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const open = forceOpen ? true : persisted !== "false";
   const [convQuery, setConvQuery] = useState("");
+  const [convLimit, setConvLimit] = useState(PAGE_SIZE);
 
   function toggle() {
     const next = open ? "false" : "true";
@@ -83,11 +92,25 @@ export function SidebarContent({
   const initials = (user.name || user.email).slice(0, 1).toUpperCase();
   const currentConvId = pathname === "/chat" ? searchParams.get("id") ?? undefined : undefined;
 
-  const filteredConversations = useMemo(() => {
+  // Au-delà de la première page, la recherche et « charger plus » passent par le
+  // serveur ; en attendant sa réponse, on filtre ce qui est déjà là.
+  const search = useCallback(
+    (q: string) => searchConversations(q, convLimit),
+    [convLimit]
+  );
+  const remote = useServerSearch(convQuery, search, {
+    enabled: convQuery.trim() !== "" || convLimit > PAGE_SIZE,
+    version: conversations,
+  });
+  const shownConversations = useMemo(() => {
+    if (remote) return remote.items;
     const q = convQuery.trim().toLowerCase();
     if (!q) return conversations;
     return conversations.filter((c) => c.title.toLowerCase().includes(q));
-  }, [conversations, convQuery]);
+  }, [remote, conversations, convQuery]);
+  const canLoadMore = remote
+    ? remote.hasMore
+    : !convQuery.trim() && hasMoreConversations;
 
   return (
     <div
@@ -131,7 +154,7 @@ export function SidebarContent({
 
       {/* Nav + conversations */}
       <div className="flex-1 overflow-y-auto px-2.5 pb-3">
-        <nav aria-label="Navigation principale" className="space-y-0.5">
+        <nav aria-label={t("mainNav")} className="space-y-0.5">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const label = tNav(item.labelKey);
@@ -232,12 +255,12 @@ export function SidebarContent({
                 <p className="text-xs text-muted-foreground px-2 py-2">
                   {t("empty")}
                 </p>
-              ) : filteredConversations.length === 0 ? (
+              ) : shownConversations.length === 0 ? (
                 <p className="text-xs text-muted-foreground px-2 py-2 text-center">
                   {t("noResults")}
                 </p>
               ) : (
-                filteredConversations.map((c) => (
+                shownConversations.map((c) => (
                   <ConversationItem
                     key={c.id}
                     id={c.id}
@@ -246,8 +269,20 @@ export function SidebarContent({
                     isPinned={Boolean(c.pinnedAt)}
                     currentProjectId={c.projectId}
                     projects={projects}
+                    onNavigate={onNavigate}
                   />
                 ))
+              )}
+              {canLoadMore && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConvLimit(shownConversations.length + PAGE_SIZE)
+                  }
+                  className="w-full rounded-md px-2.5 py-2 text-left text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground transition-colors"
+                >
+                  {t("loadMore")}
+                </button>
               )}
             </div>
           </section>

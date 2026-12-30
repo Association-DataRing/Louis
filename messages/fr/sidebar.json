@@ -10,5 +10,7 @@
   "empty": "Aucune conversation pour l'instant.",
   "noResults": "Aucun résultat.",
   "myProfile": "Mon profil",
-  "signOut": "Se déconnecter"
+  "signOut": "Se déconnecter",
+  "loadMore": "Afficher plus de conversations",
+  "mainNav": "Navigation principale"
 }

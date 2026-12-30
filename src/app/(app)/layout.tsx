@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import {
-  conversations,
   documents,
   modelSettings,
   projects,
@@ -12,6 +11,7 @@ import {
   workflows,
 } from "@/db/schema";
 import { listAccessibleProjectIds } from "@/lib/projects/access";
+import { listConversations } from "@/lib/search/lists";
 import { SidebarContent } from "./sidebar-content";
 import { MobileNav } from "./mobile-nav";
 import { CommandPalette } from "./command-palette";
@@ -31,34 +31,13 @@ export default async function AppLayout({
   };
 
   // Projets accessibles en partage (où l'utilisateur est collaborateur) :
-  // élargit la sidebar aux conversations de ces projets et les affiche dans la
-  // liste des projets (pour le menu « déplacer vers » et la cohérence).
+  // affichés dans la liste des projets (menu « déplacer vers »), comme la
+  // sidebar affiche les conversations de ces projets.
   const { owned, member } = await listAccessibleProjectIds(session.user.id);
   const accessibleProjectIds = [...owned, ...member];
 
-  const convOwnerOrShared =
-    member.length > 0
-      ? or(
-          eq(conversations.userId, session.user.id),
-          inArray(conversations.projectId, member)
-        )
-      : eq(conversations.userId, session.user.id);
-
-  const [convList, projectList, docList, workflowList, providerCount, modelCount] = await Promise.all([
-    db
-      .select({
-        id: conversations.id,
-        title: conversations.title,
-        projectId: conversations.projectId,
-        pinnedAt: conversations.pinnedAt,
-      })
-      .from(conversations)
-      .where(convOwnerOrShared)
-      .orderBy(
-        sql`${conversations.pinnedAt} desc nulls last`,
-        desc(conversations.updatedAt)
-      )
-      .limit(50),
+  const [convPage, projectList, docList, workflowList, providerCount, modelCount] = await Promise.all([
+    listConversations(session.user.id),
     accessibleProjectIds.length > 0
       ? db
           .select({ id: projects.id, name: projects.name })
@@ -67,7 +46,11 @@ export default async function AppLayout({
           .orderBy(asc(projects.name))
       : Promise.resolve([] as { id: string; name: string }[]),
     db
-      .select({ id: documents.id, filename: documents.filename })
+      .select({
+        id: documents.id,
+        filename: documents.filename,
+        folderId: documents.folderId,
+      })
       .from(documents)
       .where(eq(documents.userId, session.user.id))
       .orderBy(desc(documents.createdAt))
@@ -99,6 +82,8 @@ export default async function AppLayout({
       .then((r) => r[0]?.n ?? 0),
   ]);
 
+  const convList = convPage.items;
+
   // Parcours de prise en main affiché dans la sidebar tant qu'il n'est pas
   // complété. Document et conversation se déduisent des listes déjà chargées.
   const onboarding = {
@@ -122,6 +107,7 @@ export default async function AppLayout({
         <SidebarContent
           user={user}
           conversations={convList}
+          hasMoreConversations={convPage.hasMore}
           projects={projectList}
           onboarding={onboarding}
         />
@@ -129,6 +115,7 @@ export default async function AppLayout({
       <MobileNav
         user={user}
         conversations={convList}
+        hasMoreConversations={convPage.hasMore}
         projects={projectList}
         onboarding={onboarding}
       />
@@ -140,9 +127,9 @@ export default async function AppLayout({
         {children}
       </main>
       <CommandPalette
-        conversations={convList.map((c) => ({ id: c.id, label: c.title }))}
+        conversations={convList}
         projects={projectList.map((p) => ({ id: p.id, label: p.name }))}
-        documents={docList.map((d) => ({ id: d.id, label: d.filename }))}
+        documents={docList}
         workflows={workflowList.map((w) => ({ id: w.id, label: w.name }))}
         isAdmin={session.user.role === "admin"}
       />

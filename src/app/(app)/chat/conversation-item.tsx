@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import {
   IconMessageCircle,
   IconDots,
@@ -46,6 +47,8 @@ type Props = {
   isPinned?: boolean;
   currentProjectId?: string | null;
   projects?: { id: string; name: string }[];
+  /** Ferme le menu mobile une fois la conversation choisie. */
+  onNavigate?: () => void;
 };
 
 /** Déclenche le téléchargement d'un contenu texte généré côté serveur. */
@@ -68,6 +71,7 @@ export function ConversationItem({
   isPinned = false,
   currentProjectId,
   projects = [],
+  onNavigate,
 }: Props) {
   const t = useTranslations("chat");
   const router = useRouter();
@@ -113,8 +117,13 @@ export function ConversationItem({
 
   function handleFork() {
     startTransition(async () => {
-      const result = await forkConversation(id);
-      if (result.ok) router.push(`/chat?id=${result.id}`);
+      const result = await forkConversation(id).catch(() => null);
+      if (result?.ok) {
+        router.push(`/chat?id=${result.id}`);
+        onNavigate?.();
+      } else {
+        toast.error(t(`actionErrors.${result?.error ?? "failed"}`));
+      }
     });
   }
 
@@ -145,6 +154,8 @@ export function ConversationItem({
           onKeyDown={(e) => {
             if (e.key === "Enter") commitRename();
             if (e.key === "Escape") {
+              // Le chat arrête la génération sur un Échap non traité.
+              e.preventDefault();
               setDraft(title);
               setEditing(false);
             }
@@ -164,6 +175,7 @@ export function ConversationItem({
     >
       <Link
         href={`/chat?id=${id}`}
+        onClick={onNavigate}
         className="flex-1 flex items-center gap-2 px-2.5 py-2 min-w-0"
       >
         {isPinned ? (
@@ -175,7 +187,7 @@ export function ConversationItem({
       </Link>
       <DropdownMenu>
         <DropdownMenuTrigger
-          className="shrink-0 size-8 inline-flex items-center justify-center rounded-md opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 hover:bg-background/60 transition-opacity mr-1"
+          className="shrink-0 size-8 inline-flex items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100 hover:bg-background/60 transition-opacity mr-1"
           aria-label={t("conversationItem.actions")}
         >
           <IconDots className="size-4" />
