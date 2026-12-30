@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, jsonb, index } from "drizzle-orm/pg-core";
 import { users } from "./users";
 
 /**
@@ -18,7 +18,13 @@ export const auditLog = pgTable("audit_log", {
   target: text("target"),
   meta: jsonb("meta"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  // Écran d'audit et export : tri par date, filtré par action ou par acteur.
+  // La table n'est jamais purgée.
+  index("audit_log_created_idx").on(t.createdAt),
+  index("audit_log_action_idx").on(t.action, t.createdAt),
+  index("audit_log_user_idx").on(t.userId, t.createdAt),
+]);
 
 export type AuditLog = typeof auditLog.$inferSelect;
 export type NewAuditLog = typeof auditLog.$inferInsert;

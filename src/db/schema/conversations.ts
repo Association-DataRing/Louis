@@ -22,6 +22,8 @@ export const conversations = pgTable("conversations", {
 }, (t) => [
   // Liste des conversations d'un utilisateur (sidebar) sur chaque page chat.
   index("conversations_user_idx").on(t.userId),
+  // Conversations d'un projet partagé (layout, donc chaque page).
+  index("conversations_project_idx").on(t.projectId),
 ]);
 
 export type Conversation = typeof conversations.$inferSelect;
