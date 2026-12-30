@@ -278,7 +278,7 @@ export async function POST(req: Request) {
     if (text) {
       userMessageText = text;
       // Trace des documents joints à CE tour, pour ré-afficher les pills
-      // au re-load. Le contenu des docs est injecté plus bas — ici on garde
+      // au re-load. Le contenu des docs est injecté plus bas, on garde
       // juste la liste d'IDs pour l'UI.
       const metadata = documentIds.length > 0 ? { documentIds } : null;
       // Connexion perdue avant le début du flux : le client renvoie une question

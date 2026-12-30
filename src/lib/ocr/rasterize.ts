@@ -9,6 +9,9 @@ const MAX_PAGES = 50; // garde-fou : l'OCR par image est coûteux, on borne
 // Une page aux dimensions démesurées épuiserait la mémoire (4 octets par pixel).
 const MAX_SIDE_PX = 5_000;
 
+/** Par appel : un fournisseur muet bloquerait sinon l'import sans fin. */
+export const OCR_TIMEOUT_MS = 180_000;
+
 /** `notice` : avertissement si une partie du document n'a pas été lue. */
 export type OcrText = { text: string; notice: string | null };
 

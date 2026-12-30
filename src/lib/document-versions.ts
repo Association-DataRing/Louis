@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { documents } from "@/db/schema";
 import { accessibleProjectIds } from "@/lib/projects/access";
@@ -14,6 +14,37 @@ type Version = {
 /** Toutes les versions d'un document, original compris. */
 function familyOf(rootId: string): SQL | undefined {
   return or(eq(documents.id, rootId), eq(documents.parentDocumentId, rootId));
+}
+
+/**
+ * Inscrit un document. Une révision (`parentDocumentId`) prend le numéro suivant
+ * de sa famille, original verrouillé : deux enregistrements simultanés
+ * recevraient sinon le même.
+ */
+export async function insertDocument(
+  values: Omit<typeof documents.$inferInsert, "version">
+): Promise<{ id: string; version: number }> {
+  return db.transaction(async (tx) => {
+    let version = 1;
+    if (values.parentDocumentId) {
+      const rootId = values.parentDocumentId;
+      await tx
+        .select({ id: documents.id })
+        .from(documents)
+        .where(eq(documents.id, rootId))
+        .for("update");
+      const [{ max }] = await tx
+        .select({ max: sql<number>`coalesce(max(${documents.version}), 0)::int` })
+        .from(documents)
+        .where(familyOf(rootId));
+      version = max + 1;
+    }
+    const [row] = await tx
+      .insert(documents)
+      .values({ ...values, version })
+      .returning({ id: documents.id, version: documents.version });
+    return row;
+  });
 }
 
 /**

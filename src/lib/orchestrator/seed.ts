@@ -50,7 +50,10 @@ export async function seedPresetsForUser(userId: string): Promise<Pipeline[]> {
         mode: preset.mode ?? "sequential",
         rounds: preset.rounds ?? 1,
       })
+      // Deux onglets à la première visite : l'autre l'a créé entre-temps.
+      .onConflictDoNothing()
       .returning();
+    if (!row) continue;
     created.push(row);
 
     if (preset.agents.length > 0) {

@@ -2,9 +2,8 @@ import { nanoid } from "nanoid";
 import { generateDocx } from "./docx";
 import { generatePdf } from "./pdf";
 import { docxToPdf } from "./libreoffice";
-import { db } from "@/db";
-import { documents } from "@/db/schema";
 import { uploadObject } from "@/lib/storage";
+import { insertDocument } from "@/lib/document-versions";
 import { extractText, isSupportedContentType } from "@/lib/extract";
 import {
   generateDek,
@@ -78,8 +77,8 @@ export async function generateAndStore({
  * generate_document (sortie de generateDocx/Pdf), edit_document (sortie de
  * applyTrackedEdits) et run_code (fichiers produits dans le bac à sable).
  *
- * `parentDocumentId` + `version` permettent d'enregistrer une révision
- * (édition WYSIWYG du DocPanel) rattachée à la famille du document d'origine.
+ * `parentDocumentId` permet d'enregistrer une révision (édition WYSIWYG du
+ * DocPanel) rattachée à la famille du document d'origine.
  */
 export async function storeBuffer({
   buffer,
@@ -89,7 +88,6 @@ export async function storeBuffer({
   projectId,
   folderId,
   parentDocumentId,
-  version,
 }: {
   buffer: Buffer;
   contentType: string;
@@ -98,8 +96,12 @@ export async function storeBuffer({
   projectId?: string | null;
   folderId?: string | null;
   parentDocumentId?: string | null;
-  version?: number;
-}): Promise<{ documentId: string; filename: string; format: DocFormat }> {
+}): Promise<{
+  documentId: string;
+  version: number;
+  filename: string;
+  format: DocFormat;
+}> {
   const baseKey = `${userId}/louis-generated/${nanoid()}-${filename}`;
 
   // Extraction texte best-effort sur le buffer en clair
@@ -170,32 +172,28 @@ export async function storeBuffer({
     dek.fill(0);
   }
 
-  const [row] = await db
-    .insert(documents)
-    .values({
-      userId,
-      projectId: projectId ?? null,
-      folderId: folderId ?? null,
-      parentDocumentId: parentDocumentId ?? null,
-      version: version ?? 1,
-      filename,
-      contentType,
-      sizeBytes: buffer.length,
-      storageKey: baseKey,
-      previewStorageKey,
-      previewNonce,
-      encDek,
-      dekNonce,
-      encExtractedText,
-      extractedTextNonce,
-      textFormat,
-      extractionStatus,
-      extractionError,
-    })
-    .returning({ id: documents.id });
+  const row = await insertDocument({
+    userId,
+    projectId: projectId ?? null,
+    folderId: folderId ?? null,
+    parentDocumentId: parentDocumentId ?? null,
+    filename,
+    contentType,
+    sizeBytes: buffer.length,
+    storageKey: baseKey,
+    previewStorageKey,
+    previewNonce,
+    encDek,
+    dekNonce,
+    encExtractedText,
+    extractedTextNonce,
+    textFormat,
+    extractionStatus,
+    extractionError,
+  });
 
   const format: DocFormat = contentType === CONTENT_TYPES.pdf ? "pdf" : "docx";
-  return { documentId: row.id, filename, format };
+  return { documentId: row.id, version: row.version, filename, format };
 }
 
 export type { DocumentSpec, Section } from "./types";

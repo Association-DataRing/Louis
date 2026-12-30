@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { documents } from "@/db/schema";
@@ -67,27 +67,13 @@ export async function POST(
   // Racine de la famille de versions : le parent direct, ou soi-même (v1).
   const rootId = src.parentDocumentId ?? src.id;
 
-  // Prochain numéro de version = max de la famille + 1.
-  // Numérotation sur toute la famille de versions (rootId = frontière), sans
-  // filtre userId : dans un projet partagé, des versions peuvent appartenir à
-  // des collaborateurs différents — la séquence doit rester continue.
-  const family = await db
-    .select({ version: documents.version })
-    .from(documents)
-    .where(
-      or(eq(documents.id, rootId), eq(documents.parentDocumentId, rootId))
-    );
-  const nextVersion =
-    family.reduce((max, r) => Math.max(max, r.version), 0) + 1;
-
   const stem = src.filename.replace(/\.[^.]+$/, "") || "document";
-  const spec = editorJsonToSpec(
-    body.doc as Parameters<typeof editorJsonToSpec>[0],
-    stem
-  );
-
   let buffer: Buffer;
   try {
+    const spec = editorJsonToSpec(
+      body.doc as Parameters<typeof editorJsonToSpec>[0],
+      stem
+    );
     buffer = await generateDocx(spec);
   } catch {
     return new Response("Génération du document échouée", { status: 500 });
@@ -101,7 +87,6 @@ export async function POST(
     projectId: src.projectId,
     folderId: src.folderId,
     parentDocumentId: rootId,
-    version: nextVersion,
   });
 
   // La recherche doit citer le texte enregistré, plus celui d'avant. Best-effort,
@@ -120,12 +105,12 @@ export async function POST(
     userId,
     action: "doc.save",
     target: src.filename,
-    meta: { version: nextVersion },
+    meta: { version: result.version },
   });
 
   return Response.json({
     documentId: result.documentId,
     filename: result.filename,
-    version: nextVersion,
+    version: result.version,
   });
 }

@@ -10,7 +10,7 @@
 import { generateText } from "ai";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
 import { modelIdOf, recordUsage } from "@/lib/usage/record";
-import { rasterizePdf, type OcrText } from "./rasterize";
+import { OCR_TIMEOUT_MS, rasterizePdf, type OcrText } from "./rasterize";
 
 const PAGE_PROMPT =
   "Tu es un moteur d'OCR. Transcris FIDÈLEMENT et INTÉGRALEMENT le texte de " +
@@ -40,6 +40,7 @@ export async function ocrWithVision(
     const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
     const { text, usage } = await generateText({
       model,
+      abortSignal: AbortSignal.timeout(OCR_TIMEOUT_MS),
       messages: [
         {
           role: "user",

@@ -261,6 +261,8 @@ export async function updatePipelineAgent(
   return { ok: true };
 }
 
+const MAX_AGENTS = 12;
+
 export async function addAgentToPipeline(
   pipelineId: string,
   data: z.infer<typeof agentInsertSchema>
@@ -281,6 +283,14 @@ export async function addAgentToPipeline(
     .from(pipelineAgents)
     .where(eq(pipelineAgents.pipelineId, pipelineId));
   const nextPos = (maxPos[0]?.p ?? -1) + 1;
+  // Les agents d'une équipe parallèle partent tous à chaque question.
+  const count = await db.$count(
+    pipelineAgents,
+    eq(pipelineAgents.pipelineId, pipelineId)
+  );
+  if (count >= MAX_AGENTS) {
+    return { ok: false, error: `Une équipe compte au plus ${MAX_AGENTS} agents.` };
+  }
 
   const [row] = await db
     .insert(pipelineAgents)

@@ -31,6 +31,8 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
 - **Documents** : supprimer ou déplacer un document ne touche plus la version
   rangée dans un autre dossier, ni celle d'un collègue. Ses versions du même
   dossier le suivent. Un sous-dossier supprimé rend ses pièces au dossier parent.
+  Deux enregistrements simultanés ne reçoivent plus le même numéro de version.
+- **Équipes d'agents** : douze agents au plus par équipe.
 - **Codes 2FA et codes de secours** : chacun ne sert qu'une fois, même envoyé
   deux fois en même temps, y compris pour désactiver la 2FA.
 - **Export du journal d'audit** : au-delà de 100 000 lignes, il est refusé avec

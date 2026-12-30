@@ -1,8 +1,9 @@
-import { eq, or, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { documents, documentFolders } from "@/db/schema";
 import { uploadObject, deleteObject } from "@/lib/storage";
+import { insertDocument } from "@/lib/document-versions";
 import {
   extractText,
   isDocxBomb,
@@ -60,9 +61,8 @@ export async function POST(req: Request) {
 
   // When `replaces` is set, this upload is a new version of an existing
   // document. We inherit the parent's placement (folder = appartenance au
-  // projet, et le projectId legacy) et increment the version counter for the
-  // whole family. Sans héritage du folderId, une nouvelle version sortirait
-  // du périmètre du projet.
+  // projet, et le projectId legacy). Sans héritage du folderId, une nouvelle
+  // version sortirait du périmètre du projet.
   const replacesRaw = formData.get("replaces");
   const replacesId =
     typeof replacesRaw === "string" && replacesRaw.length > 0
@@ -71,7 +71,6 @@ export async function POST(req: Request) {
   let parentDocumentId: string | null = null;
   let projectIdOverride: string | null = null;
   let folderIdOverride: string | null = null;
-  let nextVersion = 1;
   if (replacesId) {
     const [parent] = await db
       .select({
@@ -93,18 +92,6 @@ export async function POST(req: Request) {
     parentDocumentId = parent.parentDocumentId ?? parent.id;
     projectIdOverride = parent.projectId;
     folderIdOverride = parent.folderId;
-    const [{ max }] = await db
-      .select({
-        max: sql<number>`COALESCE(MAX(${documents.version}), 0)::int`,
-      })
-      .from(documents)
-      .where(
-        or(
-          eq(documents.id, parentDocumentId),
-          eq(documents.parentDocumentId, parentDocumentId)
-        )
-      );
-    nextVersion = max + 1;
   }
 
   // Folder assignment (only on fresh uploads — versions inherit their
@@ -219,27 +206,23 @@ export async function POST(req: Request) {
 
   let docId: string;
   try {
-    const [row] = await db
-      .insert(documents)
-      .values({
-        userId,
-        projectId: projectIdOverride,
-        folderId: folderIdOverride,
-        parentDocumentId,
-        version: nextVersion,
-        filename: file.name,
-        contentType: file.type,
-        sizeBytes: file.size,
-        storageKey,
-        encDek,
-        dekNonce,
-        encExtractedText,
-        extractedTextNonce,
-        textFormat,
-        extractionStatus,
-        extractionError,
-      })
-      .returning({ id: documents.id });
+    const row = await insertDocument({
+      userId,
+      projectId: projectIdOverride,
+      folderId: folderIdOverride,
+      parentDocumentId,
+      filename: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+      storageKey,
+      encDek,
+      dekNonce,
+      encExtractedText,
+      extractedTextNonce,
+      textFormat,
+      extractionStatus,
+      extractionError,
+    });
     docId = row.id;
   } catch (err) {
     await deleteObject(storageKey).catch(() => {});

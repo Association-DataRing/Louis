@@ -83,11 +83,14 @@ export function trimMessages(
   if (messages.length <= 2) return messages;
   if (estimateMessagesTokens(messages) <= budgetTokens) return messages;
 
-  let kept = messages;
-  while (kept.length > 2 && estimateMessagesTokens(kept) > budgetTokens) {
-    kept = kept.slice(1);
+  let start = messages.length - 2;
+  let chars = messages.slice(start).reduce((n, m) => n + messageChars(m), 0);
+  while (start > 0) {
+    chars += messageChars(messages[start - 1]);
+    if (estimateTokensFromChars(chars) > budgetTokens) break;
+    start--;
   }
-  return sanitizeToolMessages(kept);
+  return sanitizeToolMessages(messages.slice(start));
 }
 
 /**

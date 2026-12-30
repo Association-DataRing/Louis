@@ -79,12 +79,15 @@ export async function loadAgentCatalogue(
     // les appels concurrents d'un fan-out parallèle.
     connectorPromise = buildToolsForUser(userId, scope);
     cache.connectors.set(connectorKey, connectorPromise);
+    // Un échec gardé en cache rendrait inutiles les nouvelles tentatives.
+    connectorPromise.catch(() => cache.connectors.delete(connectorKey));
   }
 
   let mcpPromise = cache.mcp.get(userId);
   if (!mcpPromise) {
     mcpPromise = buildMcpToolsForUser(userId);
     cache.mcp.set(userId, mcpPromise);
+    mcpPromise.catch(() => cache.mcp.delete(userId));
   }
 
   const [connectorTools, mcpTools] = await Promise.all([
