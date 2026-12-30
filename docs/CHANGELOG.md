@@ -19,6 +19,8 @@ Versionnement : [SemVer](https://semver.org/lang/fr/).
   `nomic-embed-text` (768), refusé par la base.
 - **Changement de modèle** : les documents indexés avec l'ancien sont marqués « à
   réindexer ». La réindexation couvre aussi les conversations de projet.
+- **Mode strict** (`LOUIS_SSRF_STRICT`) : bloque aussi les noms internes, comme
+  `host.docker.internal` ou les services Docker voisins.
 - **OCR** : la page de réglage indique à quel provider partent les PDF scannés.
 
 ### 2026-12-23 : les agents exécutent du code dans un bac à sable

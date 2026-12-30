@@ -13,7 +13,8 @@
  *   cas d'usage central (Ollama/vLLM/LiteLLM sur la machine ou le LAN du
  *   cabinet). Les bloquer casserait la souveraineté.
  * - En déploiement mutualisé/hébergé, `LOUIS_SSRF_STRICT=1` bloque en plus
- *   localhost, RFC1918 et les ULA IPv6.
+ *   localhost, RFC1918, les ULA IPv6 et les noms internes (services Docker,
+ *   host.docker.internal, *.local, *.lan).
  *
  * Limite connue : on contrôle l'hôte littéral, pas la résolution DNS — un nom
  * d'hôte qui résout vers une IP privée (DNS rebinding) n'est pas attrapé ici.
@@ -130,13 +131,7 @@ export function assertSafeUrl(raw: string): URL {
     );
   }
 
-  if (
-    isStrict() &&
-    (/(^|\.)localhost$/.test(bare) ||
-      bare === "::1" ||
-      isPrivateV4(bare) ||
-      isUlaV6(bare))
-  ) {
+  if (isStrict() && isLocalUrl(raw)) {
     throw new SsrfError(
       `Hôte privé interdit (${host}) — bloqué par LOUIS_SSRF_STRICT.`
     );
