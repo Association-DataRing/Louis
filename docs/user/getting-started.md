@@ -41,9 +41,9 @@ conversation :
 - **Pappers** — base entreprises (SIREN, dirigeants, bénéficiaires
   effectifs). Clé sur [pappers.fr/api](https://www.pappers.fr/api).
 
-> Couverture réelle en v0.1 : **Légifrance** et **Pappers** sont
-> fonctionnels. Judilibre, JADE, INPI et BODACC sont prévus mais pas
-> encore implémentés — voir [État des fonctionnalités](../feature-status.md).
+> **Légifrance**, **Judilibre**, **BOFIP**, **BODACC** et **Pappers** sont
+> fonctionnels. JADE et INPI ne sont pas encore implémentés : voir
+> [État des fonctionnalités](../feature-status.md).
 
 → Pas à pas et tests : [Configuration des connecteurs](../configuration/connectors.md).
 

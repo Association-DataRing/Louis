@@ -84,9 +84,8 @@ même travail sans que rien ne sorte. Voir
 
 ### Les sub-APIs Judilibre / JADE / INPI / BODACC sont-elles supportées ?
 
-**Pas encore en v0.1.** Le manifeste les annonce, l'infrastructure PISTE
-est en place, mais seul `legifrance_search` est implémenté. Les autres
-sub-APIs arriveront en v0.1.x.
+**Judilibre et BODACC, oui**, comme Légifrance et BOFIP. BODACC ne demande pas
+de clé, les autres passent par PISTE. JADE et INPI ne sont pas implémentés.
 
 Cf. [`feature-status.md`](./feature-status.md) pour l'état précis.
 
@@ -102,8 +101,8 @@ hébergeur souverain (Scaleway, OVH, Outscale).
 
 ### Comment migrer mes données entre instances ?
 
-`pg_dump` + sync S3. Procédure dans
-[`admin/backups.md`](./admin/backups.md).
+`backup.sh` sur l'ancienne, `restore.sh` sur la nouvelle. Procédure dans
+[`admin/backups.md`](./admin/backups.md#restaurer-sur-une-nouvelle-machine).
 
 ### Y a-t-il une version SaaS hébergée ?
 
