@@ -81,7 +81,7 @@ restaurer ces backups.
 ### Procédure
 
 1. Générer : `openssl rand -base64 32`
-2. Mettre à jour la variable d'environnement utilisée par `scripts/backup.sh`
+2. Mettre à jour la variable d'environnement utilisée par `backup.sh`
 3. Documenter l'ancienne passphrase dans le gestionnaire de secrets, marquée
    "rétention pour backups antérieurs au YYYY-MM-DD"
 4. Pas de redémarrage nécessaire
