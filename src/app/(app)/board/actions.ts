@@ -127,7 +127,7 @@ export async function clonePipeline(
   const source = await getPipeline(sourceId);
   if (!source) return { ok: false, error: "Pipeline source introuvable." };
 
-  const baseName = newName ?? `${source.pipeline.name} (copie)`;
+  const baseName = (newName ?? `${source.pipeline.name} (copie)`).slice(0, 120);
   const slug = await uniqueSlug(userId, source.pipeline.slug);
 
   // Transaction : pipeline + ses agents insérés atomiquement, sinon un échec
