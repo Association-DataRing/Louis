@@ -7,10 +7,11 @@
  * changement destructeur, une seule transaction, code 1 au moindre échec.
  */
 import "dotenv/config";
-import { sql } from "drizzle-orm";
+import { and, isNotNull, isNull, sql } from "drizzle-orm";
 import { pushSchema } from "drizzle-kit/api";
 import { db } from "../src/db";
 import * as schema from "../src/db/schema";
+import { embeddingModelId } from "../src/lib/rag/embedding-model";
 
 const DESTRUCTIVE = /\b(TRUNCATE|DROP\s+(TABLE|COLUMN|SCHEMA|TYPE))\b/i;
 
@@ -51,6 +52,13 @@ async function main() {
 
   await db.transaction(async (tx) => {
     for (const s of statements) await tx.execute(sql.raw(s));
+    // Jusqu'à la 0.3.0, le modèle d'embedding n'était pas noté. C'est celui du
+    // .env ; sans cela, la recherche écarterait tout ce qui est déjà indexé.
+    for (const table of [schema.documentChunks, schema.messageChunks])
+      await tx
+        .update(table)
+        .set({ embeddingModel: embeddingModelId() })
+        .where(and(isNull(table.embeddingModel), isNotNull(table.embedding)));
   });
   console.log(`Schéma à jour (${statements.length} instruction(s) appliquée(s)).`);
   done = true;

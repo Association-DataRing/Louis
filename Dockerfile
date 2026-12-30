@@ -62,6 +62,7 @@ COPY scripts/setup-db.ts ./scripts/setup-db.ts
 # même ENCRYPTION_KEY que l'app.
 COPY scripts/seed-setup.ts ./scripts/seed-setup.ts
 COPY src/lib/crypto.ts src/lib/crypto-envelope.ts src/lib/sodium.ts src/lib/storage.ts ./src/lib/
+COPY src/lib/rag/embedding-model.ts ./src/lib/rag/
 COPY scripts/migrate-schema.ts scripts/rotate-encryption-key.ts scripts/encrypt-backfill.ts ./scripts/
 
 ENV NODE_ENV=production

@@ -138,6 +138,9 @@ services:
     environment:
       DATABASE_URL: postgresql://louis:${POSTGRES_PASSWORD}@postgres:5432/louis
       LOUIS_ALLOW_DESTRUCTIVE_MIGRATION: ${LOUIS_ALLOW_DESTRUCTIVE_MIGRATION:-}
+      # Pour noter le modèle des passages indexés avant la 0.3.1.
+      LOUIS_EMBEDDING_BASE_URL: ${LOUIS_EMBEDDING_BASE_URL:-}
+      LOUIS_EMBEDDING_MODEL: ${LOUIS_EMBEDDING_MODEL:-}
       # Pour les scripts de maintenance (rotation de clé, chiffrement différé).
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       S3_ENDPOINT: http://minio:9000

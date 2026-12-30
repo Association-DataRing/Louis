@@ -6,11 +6,14 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { providerKeys } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
+import {
+  embeddingModelId,
+  MISTRAL_EMBEDDING_MODEL,
+  selfHostedBaseUrl,
+} from "./embedding-model";
 
-const MISTRAL_EMBEDDING_MODEL = "mistral-embed";
-// 1024 dimensions, comme EMBEDDING_DIM : un défaut plus court ferait échouer
-// toute l'indexation.
-const DEFAULT_SELFHOSTED_MODEL = "bge-m3";
+export { embeddingModelId };
+
 const BATCH_SIZE = 64;
 
 export class NoEmbeddingProviderError extends Error {
@@ -22,23 +25,11 @@ export class NoEmbeddingProviderError extends Error {
   }
 }
 
-/** Vrai si un backend d'embedding souverain (self-hosté) est configuré. */
-function selfHostedBaseUrl(): string | undefined {
-  return process.env.LOUIS_EMBEDDING_BASE_URL?.trim() || undefined;
-}
-
-/** Modèle d'embedding en vigueur, enregistré avec chaque chunk indexé. */
-export function embeddingModelId(): string {
-  return selfHostedBaseUrl()
-    ? process.env.LOUIS_EMBEDDING_MODEL?.trim() || DEFAULT_SELFHOSTED_MODEL
-    : MISTRAL_EMBEDDING_MODEL;
-}
-
 /**
  * Condition SQL « ce chunk vient d'un autre modèle ». Deux modèles de même
  * dimension ne sont pas comparables : la recherche ne plante pas, elle renvoie
- * des passages sans rapport. Les chunks antérieurs à la colonne (NULL) sont
- * supposés venir de Mistral, le défaut historique.
+ * des passages sans rapport. Les chunks antérieurs à la colonne sont renseignés
+ * par scripts/migrate-schema.ts ; NULL vaut Mistral, le défaut historique.
  */
 export function isStaleEmbedding(column: PgColumn | SQL): SQL<boolean> {
   return sql<boolean>`coalesce(${column}, ${MISTRAL_EMBEDDING_MODEL}) <> ${embeddingModelId()}`;

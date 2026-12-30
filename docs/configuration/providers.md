@@ -123,7 +123,9 @@ infrastructure, les trois doivent être locales.
 
 Sous Linux, Ollama n'écoute que sur `127.0.0.1` : lancez-le avec
 `OLLAMA_HOST=0.0.0.0` pour que Docker puisse le joindre, et fermez le port 11434
-au reste du réseau, car Ollama n'a pas d'authentification.
+au reste du réseau, car Ollama n'a pas d'authentification. Un pare-feu comme `ufw`
+bloque aussi les conteneurs : autorisez leur plage d'adresses, par exemple
+`sudo ufw allow from 172.16.0.0/12 to any port 11434 proto tcp`.
 
 **Après un changement de modèle**, les documents déjà indexés sont marqués « à
 réindexer ». Chaque utilisateur clique sur **Documents > Indexer > Indexer les
