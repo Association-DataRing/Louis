@@ -247,6 +247,22 @@ export async function POST(req: Request) {
           .orderBy(desc(messages.createdAt))
           .limit(1)
       : [];
+  // Relevé dès maintenant : un message envoyé d'un autre onglet pendant la
+  // génération ne doit pas partir avec l'ancienne réponse.
+  const replacedIds = regeneratedFrom
+    ? (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.conversationId, finalConversationId),
+              eq(messages.role, "assistant"),
+              gt(messages.createdAt, regeneratedFrom.createdAt)
+            )
+          )
+      ).map((m) => m.id)
+    : [];
   const documentIds = body.documentIds?.length
     ? body.documentIds
     : (regeneratedFrom?.metadata?.documentIds ?? []);
@@ -698,26 +714,13 @@ export async function POST(req: Request) {
       if (!finalText && docArtifacts.length === 0) return;
 
       const insertedAssistant = await db.transaction(async (tx) => {
-        if (regeneratedFrom) {
-          const removed = await tx
-            .delete(messages)
-            .where(
-              and(
-                eq(messages.conversationId, finalConversationId),
-                gt(messages.createdAt, regeneratedFrom.createdAt)
-              )
-            )
-            .returning({ id: messages.id });
-          if (removed.length > 0) {
-            // agent_runs.messageId est en ON DELETE SET NULL : suppression
-            // explicite, pour ne pas laisser de runs orphelins dans l'audit.
-            await tx.delete(agentRuns).where(
-              inArray(
-                agentRuns.messageId,
-                removed.map((r) => r.id)
-              )
-            );
-          }
+        if (replacedIds.length > 0) {
+          // agent_runs.messageId est en ON DELETE SET NULL : suppression
+          // explicite, pour ne pas laisser de runs orphelins dans l'audit.
+          await tx
+            .delete(agentRuns)
+            .where(inArray(agentRuns.messageId, replacedIds));
+          await tx.delete(messages).where(inArray(messages.id, replacedIds));
         }
         const [row] = await tx
           .insert(messages)

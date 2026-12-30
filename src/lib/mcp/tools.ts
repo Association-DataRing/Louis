@@ -4,39 +4,7 @@ import { db } from "@/db";
 import { mcpServers } from "@/db/schema";
 import { frameUntrusted } from "@/lib/orchestrator/untrusted";
 import { mcpCallTool } from "./client";
-
-/**
- * Sanitize an MCP tool name into something AI SDK tool names accept (lowercase
- * letters / digits / underscores). MCP names allow dots etc., AI SDK does not.
- * Lowercased pour que « Do.Thing » et « do thing » convergent (et soient ensuite
- * dédupliqués au lieu de s'écraser silencieusement).
- */
-function slugify(raw: string, max: number): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, max);
-}
-
-/**
- * `mcp__<serveur>__<outil>`, unique parmi `taken`. OpenAI refuse toute la
- * requête si un nom dépasse 64 caractères : seuls ceux-là sont raccourcis, car
- * les équipes d'agents enregistrent ces noms dans leur liste d'outils.
- */
-export function mcpToolName(
-  server: string,
-  toolName: string,
-  taken: object
-): string {
-  const build = (s: number, t: number) =>
-    `mcp__${slugify(server, s) || "tool"}__${slugify(toolName, t) || "tool"}`;
-  const full = build(48, 48);
-  const base = full.length <= 64 ? full : build(20, 32);
-  let name = base;
-  for (let n = 2; name in taken; n++) name = `${base.slice(0, 60)}_${n}`;
-  return name;
-}
+import { mcpToolName } from "./tool-name";
 
 /**
  * Encadre le résultat d'un outil MCP comme DONNÉE NON FIABLE : un serveur MCP

@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
 import type { ToolSet } from "ai";
+import { capToolName } from "@/lib/mcp/tool-name";
 
 /**
  * Garde-fous human-in-the-loop : certains outils sensibles (modification de
@@ -97,7 +98,7 @@ export function approvalGatedToolNames(): { names: Set<string>; allMcp: boolean 
   if (!raw) return { names: new Set(["edit_document"]), allMcp: true };
   const parts = raw.split(",").map((s) => s.trim()).filter(Boolean);
   return {
-    names: new Set(parts.filter((p) => p !== "mcp")),
+    names: new Set(parts.filter((p) => p !== "mcp").map(capToolName)),
     allMcp: parts.includes("mcp"),
   };
 }

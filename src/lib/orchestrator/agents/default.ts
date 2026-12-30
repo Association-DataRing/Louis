@@ -5,6 +5,7 @@ import {
   type ModelMessage,
   type ToolSet,
 } from "ai";
+import { capToolName } from "@/lib/mcp/tool-name";
 import { loadProviderKey, modelFromKey } from "@/lib/providers/factory";
 import { instrumentTools } from "@/lib/observability/tools";
 import { withApprovalGates } from "@/lib/ai/approval";
@@ -61,7 +62,7 @@ export function filterTools(
   allowlist: string[] | null | undefined
 ): ToolSet {
   if (!allowlist || allowlist.length === 0) return tools;
-  const allowed = new Set(allowlist);
+  const allowed = new Set(allowlist.map(capToolName));
   return Object.fromEntries(
     Object.entries(tools).filter(([name]) => allowed.has(name))
   ) as ToolSet;
