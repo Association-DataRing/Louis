@@ -14,6 +14,12 @@ const schema = z.object({
   footerText: z.string().trim().max(200),
   legalDisclaimer: z.string().trim().max(1000),
   codeExecutionEnabled: z.boolean(),
+  // Champ vide = null : aucune purge.
+  retentionDays: z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : Number(v)))
+    .pipe(z.number().int().min(1).max(36500).nullable()),
 });
 
 export type ActionResult = BaseActionResult;
@@ -28,6 +34,7 @@ export async function updateCabinetSettings(
     footerText: formData.get("footerText"),
     legalDisclaimer: formData.get("legalDisclaimer"),
     codeExecutionEnabled: formData.get("codeExecutionEnabled") === "on",
+    retentionDays: formData.get("retentionDays"),
   });
   if (!parsed.success) {
     return { ok: false, error: "Champs invalides." };
@@ -41,7 +48,10 @@ export async function updateCabinetSettings(
   await recordAudit({
     userId,
     action: "cabinet.update",
-    meta: { codeExecutionEnabled: parsed.data.codeExecutionEnabled },
+    meta: {
+      codeExecutionEnabled: parsed.data.codeExecutionEnabled,
+      retentionDays: parsed.data.retentionDays,
+    },
   });
   revalidatePath("/admin/cabinet");
   return { ok: true };

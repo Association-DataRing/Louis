@@ -3,13 +3,18 @@
 import type { ActionResult as BaseActionResult } from "@/lib/actions/result";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { documents, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/permissions";
 import { recordAudit } from "@/lib/audit";
+import { deleteDocumentFiles } from "@/lib/document-files";
+import {
+  getSharedHoldings,
+  transferSharedHoldings,
+} from "@/lib/projects/ownership";
 
 const createSchema = z.object({
   email: z.email(),
@@ -88,21 +93,86 @@ export async function toggleUserActive(id: string): Promise<void> {
   revalidatePath("/admin/users");
 }
 
-export async function deleteUser(id: string): Promise<void> {
+/**
+ * Supprime un compte et ses fichiers. Refusé tant qu'il possède des données
+ * partagées : la cascade les effacerait pour toute l'équipe. `shared` signale ce
+ * cas, qui se règle par un transfert (cf. transferUserSharedData).
+ */
+export async function deleteUser(
+  id: string
+): Promise<{ ok: true } | { ok: false; error: string; shared?: true }> {
   const { userId: adminId } = await requireAdmin();
-  if (id === adminId) return;
+  if (id === adminId) {
+    return { ok: false, error: "Vous ne pouvez pas supprimer votre compte." };
+  }
   const [target] = await db
     .select({ email: users.email })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
+  if (!target) return { ok: false, error: "Utilisateur introuvable." };
+
+  const held = await getSharedHoldings(id);
+  if (held.projectIds.length > 0 || held.documentIds.length > 0) {
+    return {
+      ok: false,
+      shared: true,
+      error: `Suppression refusée : d'autres utilisateurs perdraient des données de ce compte (${held.names.map((n) => `« ${n} »`).join(", ") || "documents partagés"}). Transférez-les d'abord.`,
+    };
+  }
+
+  const files = await db
+    .select({
+      storageKey: documents.storageKey,
+      previewStorageKey: documents.previewStorageKey,
+    })
+    .from(documents)
+    .where(eq(documents.userId, id));
   await db.delete(users).where(eq(users.id, id));
+  await deleteDocumentFiles(files);
   await recordAudit({
     userId: adminId,
     action: "user.delete",
-    target: target?.email ?? id,
+    target: target.email,
   });
   revalidatePath("/admin/users");
+  return { ok: true };
+}
+
+/** Donne à un autre utilisateur actif les données partagées d'un compte. */
+export async function transferUserSharedData(
+  id: string,
+  toUserId: string
+): Promise<ActionResult> {
+  const { userId: adminId } = await requireAdmin();
+  const invalid = {
+    ok: false as const,
+    error: "Choisissez un autre utilisateur actif.",
+  };
+  if (!z.uuid().safeParse(toUserId).success) return invalid;
+  const rows = await db
+    .select({ id: users.id, email: users.email, isActive: users.isActive })
+    .from(users)
+    .where(inArray(users.id, [id, toUserId]));
+  const from = rows.find((u) => u.id === id);
+  const to = rows.find((u) => u.id === toUserId);
+  if (!from || !to?.isActive || from === to) return invalid;
+
+  const held = await transferSharedHoldings(id, toUserId);
+  await recordAudit({
+    userId: adminId,
+    action: "user.transfer",
+    target: from.email,
+    meta: {
+      to: to.email,
+      projects: held.names,
+      documents: held.documentIds.length,
+    },
+  });
+  revalidatePath("/admin/users");
+  revalidatePath("/projects");
+  revalidatePath("/documents");
+  return { ok: true };
 }
 
 /**
@@ -224,16 +294,51 @@ export async function resetUserPassword(
     return { ok: false, error: "Mot de passe trop court (10 minimum)." };
   }
   const passwordHash = await bcrypt.hash(newPassword, 12);
+  // Bump tokenVersion → coupe les sessions ouvertes (cf. callback jwt).
   const [target] = await db
-    .select({ email: users.email })
-    .from(users)
+    .update(users)
+    .set({ passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` })
     .where(eq(users.id, id))
-    .limit(1);
-  await db.update(users).set({ passwordHash }).where(eq(users.id, id));
+    .returning({ email: users.email });
+  if (!target) return { ok: false, error: "Utilisateur introuvable." };
   await recordAudit({
     userId: adminId,
     action: "user.password.reset",
-    target: target?.email ?? id,
+    target: target.email,
   });
+  return { ok: true };
+}
+
+/**
+ * Retire la 2FA d'un compte dont le téléphone et les codes de secours sont
+ * perdus, et coupe ses sessions. Jamais sur son propre compte : une session
+ * d'administrateur volée suffirait à retirer son second facteur.
+ */
+export async function resetUserTwoFactor(id: string): Promise<ActionResult> {
+  const { userId: adminId } = await requireAdmin();
+  if (id === adminId) {
+    return {
+      ok: false,
+      error: "Désactivez votre propre 2FA dans Paramètres, avec un code.",
+    };
+  }
+  const [target] = await db
+    .update(users)
+    .set({
+      totpEnabled: false,
+      totpSecret: null,
+      totpSecretPending: null,
+      backupCodes: null,
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+    })
+    .where(eq(users.id, id))
+    .returning({ email: users.email });
+  if (!target) return { ok: false, error: "Utilisateur introuvable." };
+  await recordAudit({
+    userId: adminId,
+    action: "user.totp.reset",
+    target: target.email,
+  });
+  revalidatePath("/admin/users");
   return { ok: true };
 }

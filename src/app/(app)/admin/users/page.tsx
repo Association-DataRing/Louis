@@ -91,6 +91,7 @@ export default async function AdminUsersPage() {
       lastLogin: users.lastLogin,
       createdAt: users.createdAt,
       monthlyQuotaCents: users.monthlyQuotaCents,
+      totpEnabled: users.totpEnabled,
     })
     .from(users)
     .orderBy(desc(users.createdAt));

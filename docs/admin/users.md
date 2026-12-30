@@ -28,11 +28,30 @@ comptes admin.
 - Au moins un compte admin actif est requis en permanence — la
   désactivation/suppression du dernier admin est bloquée côté backend
 
+### Réinitialiser le mot de passe ou la 2FA
+
+Les deux actions ferment les sessions ouvertes du compte.
+
+- **Mot de passe** : communiquez le nouveau hors-bande.
+- **2FA** (téléphone et codes de secours perdus) : le compte se connecte ensuite
+  avec son seul mot de passe. Vérifiez l'identité de la personne avant. Un
+  administrateur ne peut pas retirer sa propre 2FA ainsi : il la désactive dans
+  ses paramètres, avec un code.
+
 ### Supprimer
 
 ⚠️ **Action destructive et irréversible.** Supprime le compte ET ses
-données (conversations, documents, provider keys, tabular reviews,
-workflows). Une confirmation est demandée.
+données (conversations, documents et leurs fichiers, provider keys, tabular
+reviews, workflows). Une confirmation est demandée.
+
+La suppression est refusée tant que le compte possède des données dont d'autres
+se servent : projets partagés, documents rangés dans le projet d'un autre. Le
+message nomme ces projets et propose de les **transférer** à un autre
+utilisateur actif. Leurs documents et les conversations qui y sont rattachées
+suivent. Le reste n'est pas transféré.
+
+Seules des conversations du compte dans le projet d'un autre ne bloquent pas la
+suppression : elles sont alors perdues pour l'équipe.
 
 ## Journal d'audit
 

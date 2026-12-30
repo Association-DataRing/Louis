@@ -109,7 +109,12 @@ export function UsersTable({ rows, currentUserId, nowMs }: Props) {
       ) : (
         <div className="border border-border rounded-lg divide-y divide-border bg-card">
           {filtered.map((u) => (
-            <UserRow key={u.id} entry={u} currentUserId={currentUserId} />
+            <UserRow
+              key={u.id}
+              entry={u}
+              currentUserId={currentUserId}
+              heirs={rows.filter((r) => r.isActive && r.id !== u.id)}
+            />
           ))}
         </div>
       )}
