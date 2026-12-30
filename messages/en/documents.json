@@ -17,7 +17,8 @@
     "rename": "Rename",
     "delete": "Delete",
     "deleteTitle": "Delete this folder?",
-    "deleteDescription": "{count, plural, =0 {“{name}” will be deleted. All the documents it contains will move back to the root — they are not lost.} one {“{name}” will be deleted along with its # subfolder. All the documents it contains (including those in subfolders) will move back to the root — they are not lost.} other {“{name}” will be deleted along with its # subfolders. All the documents it contains (including those in subfolders) will move back to the root — they are not lost.}}"
+    "deleteDescription": "{count, plural, =0 {“{name}” will be deleted. All the documents it contains will move back to the root, they are not lost.} one {“{name}” will be deleted along with its # subfolder. All the documents it contains (including those in subfolders) will move back to the root, they are not lost.} other {“{name}” will be deleted along with its # subfolders. All the documents it contains (including those in subfolders) will move back to the root, they are not lost.}}",
+    "deleteRefused": "This folder belongs to a project, or contains one. Delete the project first."
   },
   "newFolder": {
     "trigger": "New folder",
@@ -72,7 +73,8 @@
     "toastIndexed": "{count, plural, one {Document indexed (# segment).} other {Document indexed (# segments).}}",
     "toastNoMistralKey": "Cannot index: add a Mistral key, or ask your administrator to configure a local embedding model.",
     "toastNoText": "No usable text to index.",
-    "toastIndexFailed": "Indexing failed."
+    "toastIndexFailed": "Indexing failed.",
+    "toastRateLimited": "Too many indexing requests in a short time. Try again later."
   },
   "page": {
     "eyebrow": "Files · folders · versions",
@@ -100,7 +102,8 @@
     "title": "Index documents not yet indexed for semantic search (RAG)",
     "button": "Index",
     "indexNew": "Index new documents",
-    "reindexAll": "Reindex everything (force)"
+    "reindexAll": "Reindex everything (force)",
+    "rateLimited": "Too many indexing requests in a short time. Try again later."
   },
   "uploadButton": {
     "uploadError": "{count, plural, one {# file out of {total} could not be imported.} other {# files out of {total} could not be imported.}}",

@@ -6,6 +6,8 @@ import { generateDocx } from "@/lib/docgen/docx";
 import { storeBuffer } from "@/lib/docgen";
 import { editorJsonToSpec } from "@/lib/docgen/from-prosemirror";
 import { recordAudit } from "@/lib/audit";
+import { log } from "@/lib/log";
+import { reindexDocument } from "@/lib/rag/index-document";
 import { userCanAccessDocument } from "@/lib/projects/access";
 
 type Params = { id: string };
@@ -101,6 +103,16 @@ export async function POST(
     parentDocumentId: rootId,
     version: nextVersion,
   });
+
+  // La recherche doit citer le texte enregistré, plus celui d'avant. Best-effort,
+  // comme à l'import : un échec laisse l'index précédent en place.
+  const indexing = await reindexDocument(userId, result.documentId);
+  if (!indexing.ok) {
+    log.warn("documents", "version enregistrée mais non indexée", {
+      reason: indexing.reason,
+      error: indexing.message,
+    });
+  }
 
   // Audit : une nouvelle version d'un document est un livrable modifié —
   // tracé pour la défendabilité (doc.delete l'était déjà, pas doc.save).

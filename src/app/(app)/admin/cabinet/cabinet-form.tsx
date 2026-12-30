@@ -84,6 +84,22 @@ export function CabinetForm({
         <p className="text-xs text-muted-foreground">{t("codeExecutionHelp")}</p>
       </section>
 
+      <section className="space-y-2">
+        <Label htmlFor="retentionDays">{t("retentionLabel")}</Label>
+        <Input
+          id="retentionDays"
+          name="retentionDays"
+          type="number"
+          min={1}
+          max={36500}
+          step={1}
+          defaultValue={initial?.retentionDays ?? ""}
+          placeholder={t("retentionPlaceholder")}
+          className="max-w-40"
+        />
+        <p className="text-xs text-muted-foreground">{t("retentionHelp")}</p>
+      </section>
+
       {state?.ok === false && (
         <Alert variant="destructive">
           <AlertDescription>{state.error}</AlertDescription>

@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { z } from "zod";
@@ -6,8 +7,14 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
-import { verifyTotp } from "@/lib/totp";
-import { rateLimit } from "@/lib/rate-limit";
+import { openTotpSecret, sealTotpSecret, verifyTotp } from "@/lib/totp";
+import { rateLimit, refundRateLimit } from "@/lib/rate-limit";
+import {
+  createDeviceCookie,
+  DEVICE_COOKIE,
+  DEVICE_COOKIE_MAX_AGE,
+  readDeviceCookie,
+} from "@/lib/auth/device-cookie";
 
 const loginSchema = z.object({
   email: z.email(),
@@ -22,6 +29,45 @@ const loginSchema = z.object({
  */
 const DUMMY_PASSWORD_HASH =
   "$2b$12$/UhpgtrIsu3oraRqMFfceusRyGfNtEboKmT1qI7fkb2rxNEuITKNK";
+
+/** Appareil déjà connecté à ce compte, ou null (cf. lib/auth/device-cookie). */
+export async function knownDevice(email: string): Promise<string | null> {
+  const device = readDeviceCookie(
+    (await cookies()).get(DEVICE_COOKIE)?.value,
+    email
+  );
+  if (!device) return null;
+  const [user] = await db
+    .select({ tokenVersion: users.tokenVersion })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  return user?.tokenVersion === device.tokenVersion ? device.id : null;
+}
+
+/**
+ * Compte un essai de mot de passe AVANT de le vérifier : sur le compteur de
+ * l'appareil s'il est connu, sinon sur celui de l'email, commun aux inconnus.
+ * Tous les appareils connus d'un compte partagent en plus un plafond triple, que
+ * seul un cookie authentique entame. `refund` rend l'essai en cas de réussite.
+ */
+async function countPasswordAttempt(email: string) {
+  const account = email.toLowerCase();
+  const device = await knownDevice(email);
+  const identifier = device ? `device:${device}` : account;
+  const own = await rateLimit("account", identifier);
+  if (!device || !own.allowed) {
+    return { ...own, refund: () => refundRateLimit("account", identifier, own) };
+  }
+  const all = await rateLimit("account", `devices:${account}`, 3);
+  return {
+    ...all,
+    refund: async () => {
+      await refundRateLimit("account", identifier, own);
+      await refundRateLimit("account", `devices:${account}`, all);
+    },
+  };
+}
 
 /**
  * Première étape du login en deux temps : vérifie l'email + le mot de passe
@@ -47,7 +93,7 @@ export async function verifyPasswordStep(
   const parsed = loginSchema.safeParse({ email, password });
   if (!parsed.success) return { status: "invalid" };
 
-  const rl = await rateLimit("account", parsed.data.email.toLowerCase());
+  const rl = await countPasswordAttempt(parsed.data.email);
   if (!rl.allowed) return { status: "limited", resetAt: rl.resetAt };
 
   const [user] = await db
@@ -83,6 +129,7 @@ export async function verifyPasswordStep(
     return { status: "invalid" };
   }
 
+  await rl.refund();
   return { status: "ok", needsTotp: user.totpEnabled };
 }
 
@@ -147,7 +194,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const { email, password } = parsed.data;
 
-        const accountRl = await rateLimit("account", email.toLowerCase());
+        const accountRl = await countPasswordAttempt(email);
         if (!accountRl.allowed) return null;
 
         const [user] = await db
@@ -201,8 +248,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               ? rawCredentials.totp.trim()
               : "";
           let totpOk = false;
-          if (user.totpSecret && verifyTotp(user.totpSecret, code)) {
+          const totpSecret = openTotpSecret(user.totpSecret);
+          if (totpSecret && verifyTotp(totpSecret, code)) {
             totpOk = true;
+            // Secret enregistré en clair par une version antérieure.
+            if (totpSecret === user.totpSecret) {
+              await db
+                .update(users)
+                .set({ totpSecret: sealTotpSecret(totpSecret) })
+                .where(eq(users.id, user.id));
+            }
           } else if (
             code &&
             Array.isArray(user.backupCodes) &&
@@ -231,6 +286,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             return null;
           }
         }
+
+        await accountRl.refund();
+        (await cookies()).set(DEVICE_COOKIE, createDeviceCookie(email, user.tokenVersion), {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: useSecureCookies,
+          path: "/",
+          maxAge: DEVICE_COOKIE_MAX_AGE,
+        });
 
         await db
           .update(users)

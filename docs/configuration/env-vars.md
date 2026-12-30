@@ -98,13 +98,7 @@ les deux réglages ci-dessous.
 
 1. `CRON_SECRET` dans le `.env` (`openssl rand -hex 32`). Le service `cron` du
    compose appelle alors `/api/cron/retention` une fois par jour, et au démarrage.
-2. La durée, en base, faute d'écran pour l'instant (ici 1095 jours, soit 3 ans) :
-
-```bash
-docker compose -f docker-compose.prod.yml exec postgres psql -U louis -d louis -c \
-  "INSERT INTO cabinet_settings (id, retention_days) VALUES (1, 1095)
-   ON CONFLICT (id) DO UPDATE SET retention_days = EXCLUDED.retention_days"
-```
+2. La durée de conservation, dans `/admin/cabinet`. Champ vide : aucune purge.
 
 Vérifier : `docker compose -f docker-compose.prod.yml logs cron`. Hors Docker,
 une ligne de cron suffit :
@@ -121,9 +115,9 @@ Les limites s'appliquent par utilisateur, sauf `LOGIN` (par IP) et `ACCOUNT`
 | Variable | Défaut | Description |
 |---|---|---|
 | `RATE_LIMIT_CHAT_PER_MINUTE` | `30` | Requêtes chat / minute / user |
-| `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads document / heure / user |
-| `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP |
-| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Essais de mot de passe par email, tous chemins confondus. Une connexion réussie en compte 2 |
+| `RATE_LIMIT_UPLOAD_PER_HOUR` | `60` | Uploads et réindexations de documents / heure / user |
+| `RATE_LIMIT_LOGIN_PER_15MIN` | `10` | Tentatives login / 15 min / IP, sauf depuis un navigateur déjà connecté à ce compte |
+| `RATE_LIMIT_ACCOUNT_PER_15MIN` | `20` | Échecs de connexion / 15 min / email, tous chemins confondus. Une connexion réussie ne compte pas. Un navigateur déjà connecté à ce compte a son propre compteur : des essais faits par un inconnu ne le bloquent pas. Tous ces navigateurs réunis : 3 fois ce plafond |
 | `RATE_LIMIT_TOTP_PER_15MIN` | `10` | Essais de code 2FA / 15 min / compte |
 
 ## Providers IA et connecteurs juridiques

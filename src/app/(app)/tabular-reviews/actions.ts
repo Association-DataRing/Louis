@@ -112,25 +112,45 @@ export async function createTabularReview(
     }
   }
 
-  const [review] = await db
-    .insert(tabularReviews)
-    .values({
-      userId,
-      name: parsed.data.name,
-      providerKeyId: parsed.data.providerKeyId,
-      modelId,
-      columns,
-    })
-    .returning({ id: tabularReviews.id });
-
-  if (parsed.data.documentIds.length > 0) {
-    await db.insert(tabularReviewRows).values(
-      parsed.data.documentIds.map((docId) => ({
-        reviewId: review.id,
-        documentId: docId,
-      }))
+  // Comme addReviewDocuments : seuls ses documents, avec du texte extrait.
+  const validDocs = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.userId, userId),
+        inArray(documents.id, parsed.data.documentIds),
+        or(
+          isNotNull(documents.extractedText),
+          isNotNull(documents.encExtractedText)
+        )
+      )
     );
+  if (parsed.data.documentIds.length > 0 && validDocs.length === 0) {
+    return {
+      ok: false,
+      error: "Aucun document éligible (texte non extrait ?).",
+    };
   }
+
+  const review = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(tabularReviews)
+      .values({
+        userId,
+        name: parsed.data.name,
+        providerKeyId: parsed.data.providerKeyId,
+        modelId,
+        columns,
+      })
+      .returning({ id: tabularReviews.id });
+    if (validDocs.length > 0) {
+      await tx
+        .insert(tabularReviewRows)
+        .values(validDocs.map((d) => ({ reviewId: row.id, documentId: d.id })));
+    }
+    return row;
+  });
 
   revalidatePath("/tabular-reviews");
   return { ok: true, id: review.id };

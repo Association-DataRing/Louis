@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { auth } from "@/auth";
 import { db } from "@/db";
@@ -10,7 +10,9 @@ import { recordAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import {
   generateTotpSecret,
+  openTotpSecret,
   otpauthUri,
+  sealTotpSecret,
   verifyTotp,
   generateBackupCodes,
 } from "@/lib/totp";
@@ -21,17 +23,23 @@ async function requireUser() {
   return session.user;
 }
 
-/** Démarre l'enrôlement : génère un secret « pending » à confirmer. */
+/**
+ * Démarre l'enrôlement : génère un secret « pending » à confirmer. Refusé si la
+ * 2FA est active : sinon une session volée suffirait à remplacer le second
+ * facteur. Il faut d'abord la désactiver, ce qui exige un code.
+ */
 export async function startTotpEnrollment(): Promise<{
   secret: string;
   uri: string;
 }> {
   const user = await requireUser();
   const secret = generateTotpSecret();
-  await db
+  const [started] = await db
     .update(users)
-    .set({ totpSecretPending: secret })
-    .where(eq(users.id, user.id));
+    .set({ totpSecretPending: sealTotpSecret(secret) })
+    .where(and(eq(users.id, user.id), eq(users.totpEnabled, false)))
+    .returning({ id: users.id });
+  if (!started) throw new Error("La 2FA est déjà active.");
   return { secret, uri: otpauthUri(secret, user.email) };
 }
 
@@ -59,10 +67,11 @@ export async function confirmTotpEnrollment(
     .from(users)
     .where(eq(users.id, user.id))
     .limit(1);
-  if (!row?.pending) {
+  const secret = openTotpSecret(row?.pending ?? null);
+  if (!secret) {
     return { ok: false, error: "Aucun enrôlement en cours. Recommencez." };
   }
-  if (!verifyTotp(row.pending, code)) {
+  if (!verifyTotp(secret, code)) {
     return {
       ok: false,
       error: "Code invalide. Vérifiez l'heure de votre téléphone et réessayez.",
@@ -70,15 +79,22 @@ export async function confirmTotpEnrollment(
   }
   const backupCodes = generateBackupCodes(8);
   const hashed = await Promise.all(backupCodes.map((c) => bcrypt.hash(c, 10)));
-  await db
+  const [confirmed] = await db
     .update(users)
     .set({
-      totpSecret: row.pending,
+      totpSecret: sealTotpSecret(secret),
       totpSecretPending: null,
       totpEnabled: true,
       backupCodes: hashed,
     })
-    .where(eq(users.id, user.id));
+    .where(and(eq(users.id, user.id), eq(users.totpEnabled, false)))
+    .returning({ id: users.id });
+  if (!confirmed) {
+    return {
+      ok: false,
+      error: "La 2FA est déjà active. Désactivez-la d'abord avec un code.",
+    };
+  }
   await recordAudit({
     userId: user.id,
     action: "auth.totp.enabled",
@@ -112,7 +128,8 @@ export async function disableTotp(code: string): Promise<DisableResult> {
   if (!row?.secret) {
     return { ok: false, error: "La 2FA n'est pas active." };
   }
-  if (!verifyTotp(row.secret, code)) {
+  const secret = openTotpSecret(row.secret);
+  if (!secret || !verifyTotp(secret, code)) {
     await recordAudit({
       userId: user.id,
       action: "auth.totp.failed",

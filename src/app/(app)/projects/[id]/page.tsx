@@ -13,6 +13,7 @@ import { db } from "@/db";
 import { conversations, documents, projects, users } from "@/db/schema";
 import { getProjectScope } from "@/lib/projects/scope";
 import {
+  auditAdminAccess,
   resolveProjectAccess,
   listProjectCollaborators,
   listAddableUsers,
@@ -46,6 +47,7 @@ export default async function ProjectDetailPage({
     .where(eq(projects.id, id))
     .limit(1);
   if (!project) notFound();
+  await auditAdminAccess(userId, access);
 
   const scope = await getProjectScope(access.ownerId, id);
 

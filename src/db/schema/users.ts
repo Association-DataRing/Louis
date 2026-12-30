@@ -28,7 +28,9 @@ export const users = pgTable("users", {
   monthlyQuotaCents: integer("monthly_quota_cents"),
   // 2FA TOTP. `totpSecretPending` détient le secret le temps de l'enrôlement ;
   // il est promu vers `totpSecret` + `totpEnabled=true` une fois un premier
-  // code confirmé. `backupCodes` = codes de secours à usage unique, HACHÉS.
+  // code confirmé. Les deux sont chiffrés (cf. sealTotpSecret dans lib/totp),
+  // sauf ceux d'une version antérieure, en clair.
+  // `backupCodes` = codes de secours à usage unique, HACHÉS.
   totpSecret: text("totp_secret"),
   totpSecretPending: text("totp_secret_pending"),
   totpEnabled: boolean("totp_enabled").default(false).notNull(),

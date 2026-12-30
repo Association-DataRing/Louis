@@ -76,7 +76,8 @@ projet partagé porte un badge **« Partagé »** dans `/projects`.
   `userCanAccessDocument` plutôt que par un simple filtre `userId`.
 - **Lecture et écriture partagées** : un collaborateur voit les conversations du
   projet, interroge ses documents (RAG + outils scopés), et peut déposer,
-  versionner, renommer, déplacer ou supprimer dans le périmètre partagé.
+  versionner, renommer, déplacer ou supprimer dans le périmètre partagé. Il ne
+  peut pas en sortir le document d'un autre, ni supprimer le dossier du projet.
 - **Mono-cabinet** (single-tenant). Repose sur la table `project_members` et la
   master key globale (ADR 0005 phase 1) — pas de re-chiffrement par membre.
 

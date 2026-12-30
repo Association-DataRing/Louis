@@ -11,6 +11,7 @@ import {
   IconUserOff,
   IconShield,
   IconShieldOff,
+  IconShieldX,
   IconTrash,
 } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
@@ -38,9 +39,12 @@ import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import {
   deleteUser,
   resetUserPassword,
+  resetUserTwoFactor,
   setUserRole,
   toggleUserActive,
+  transferUserSharedData,
   updateUserQuota,
+  type SharedSummary,
 } from "./actions";
 import type { UserRole } from "@/db/schema/users";
 
@@ -53,6 +57,7 @@ type Entry = {
   lastLogin: Date | null;
   createdAt: Date;
   monthlyQuotaCents: number | null;
+  totpEnabled: boolean;
 };
 
 export type UserStats = {
@@ -85,14 +90,21 @@ function StatCell({ label, value }: { label: string; value: number }) {
 export function UserRow({
   entry,
   currentUserId,
+  heirs,
 }: {
   entry: UserEntryWithStats;
   currentUserId: string;
+  /** Comptes actifs à qui transférer les données partagées. */
+  heirs: { id: string; name: string; email: string }[];
 }) {
   const t = useTranslations("admin.users");
   const [pending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [shared, setShared] = useState<SharedSummary | null>(null);
+  const [heirId, setHeirId] = useState("");
+  const [totpOpen, setTotpOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [quotaOpen, setQuotaOpen] = useState(false);
@@ -147,6 +159,42 @@ export function UserRow({
     });
   }
 
+  function showFeedback(message: string) {
+    setFeedback(message);
+    window.setTimeout(() => setFeedback(null), 4000);
+  }
+
+  // Un seul bouton : transférer tant que des données sont partagées, puis
+  // supprimer. L'administrateur confirme donc chacun des deux gestes.
+  function handleDelete() {
+    setDeleteError(null);
+    startTransition(async () => {
+      if (shared) {
+        const result = await transferUserSharedData(entry.id, heirId || null);
+        if (result.ok) setShared(null);
+        else setDeleteError(result.error);
+        return;
+      }
+      const result = await deleteUser(entry.id);
+      if (result.ok) {
+        setDeleteOpen(false);
+        return;
+      }
+      setDeleteError(result.error);
+      setShared(result.shared ?? null);
+    });
+  }
+
+  function handleResetTwoFactor() {
+    startTransition(async () => {
+      const result = await resetUserTwoFactor(entry.id);
+      setTotpOpen(false);
+      showFeedback(
+        result.ok ? t("totpResetFor", { email: entry.email }) : result.error
+      );
+    });
+  }
+
   function handleResetPassword(formData: FormData) {
     setResetError(null);
     const next = (formData.get("password") as string)?.trim() ?? "";
@@ -158,8 +206,7 @@ export function UserRow({
       const result = await resetUserPassword(entry.id, next);
       if (result.ok) {
         setResetOpen(false);
-        setFeedback(t("passwordResetFor", { email: entry.email }));
-        window.setTimeout(() => setFeedback(null), 4000);
+        showFeedback(t("passwordResetFor", { email: entry.email }));
       } else {
         setResetError(result.error);
       }
@@ -339,6 +386,12 @@ export function UserRow({
             <IconKey className="size-4" />
             {t("actionResetPassword")}
           </DropdownMenuItem>
+          {entry.totpEnabled && (
+            <DropdownMenuItem onSelect={() => setTotpOpen(true)}>
+              <IconShieldX className="size-4" />
+              {t("actionResetTotp")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => {
               setQuotaError(null);
@@ -359,10 +412,7 @@ export function UserRow({
                 const nextRole =
                   entry.role === "admin" ? "member" : "admin";
                 const result = await setUserRole(entry.id, nextRole);
-                if (!result.ok) {
-                  setFeedback(result.error);
-                  window.setTimeout(() => setFeedback(null), 4000);
-                }
+                if (!result.ok) showFeedback(result.error);
               });
             }}
           >
@@ -380,7 +430,10 @@ export function UserRow({
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
-              startTransition(() => toggleUserActive(entry.id));
+              startTransition(async () => {
+                const result = await toggleUserActive(entry.id);
+                if (!result.ok) showFeedback(result.error);
+              });
             }}
           >
             {entry.isActive ? (
@@ -398,7 +451,12 @@ export function UserRow({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
-            onSelect={() => setDeleteOpen(true)}
+            onSelect={() => {
+              setDeleteError(null);
+              setShared(null);
+              setHeirId("");
+              setDeleteOpen(true);
+            }}
           >
             <IconTrash className="size-4" />
             {t("actionDelete")}
@@ -411,14 +469,66 @@ export function UserRow({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={t("deleteTitle")}
-        description={t("deleteDescription", { email: entry.email })}
+        description={
+          <div className="space-y-3">
+            {!shared && (
+              <p>{t("deleteDescription", { email: entry.email })}</p>
+            )}
+            {deleteError && (
+              <Alert variant="destructive">
+                <AlertDescription>{deleteError}</AlertDescription>
+              </Alert>
+            )}
+            {shared && shared.returned.length > 0 && (
+              <ul className="list-disc space-y-1 pl-4">
+                {shared.returned.map((r) => (
+                  <li key={`${r.owner} ${r.project}`}>
+                    {t("transferReturned", r)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {shared && shared.projects.length > 0 && (
+              <div className="space-y-2">
+                <Label htmlFor={`heir-${entry.id}`}>
+                  {t("transferLabel", { projects: shared.projects.join(", ") })}
+                </Label>
+                <select
+                  id={`heir-${entry.id}`}
+                  value={heirId}
+                  onChange={(e) => setHeirId(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <option value="">{t("transferPlaceholder")}</option>
+                  {heirs.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.email})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-muted-foreground">
+                  {t("transferHelp")}
+                </p>
+              </div>
+            )}
+          </div>
+        }
+        actionLabel={shared ? t("transferSubmit") : undefined}
+        pendingLabel={shared ? t("transferring") : undefined}
+        variant={shared ? "default" : "destructive"}
         pending={pending}
-        onConfirm={() => {
-          startTransition(async () => {
-            await deleteUser(entry.id);
-            setDeleteOpen(false);
-          });
-        }}
+        onConfirm={handleDelete}
+      />
+
+      <ConfirmDeleteDialog
+        open={totpOpen}
+        onOpenChange={setTotpOpen}
+        title={t("totpResetTitle")}
+        description={t("totpResetDescription", { email: entry.email })}
+        actionLabel={t("resetSubmit")}
+        pendingLabel={t("resetSubmitting")}
+        pending={pending}
+        onConfirm={handleResetTwoFactor}
       />
 
       <Dialog open={resetOpen} onOpenChange={setResetOpen}>

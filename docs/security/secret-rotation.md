@@ -5,7 +5,7 @@ Procédures de rotation pour les secrets critiques de Louis.
 ## `ENCRYPTION_KEY`
 
 **Ne changez jamais cette clé à la main.** Elle protège les clés de providers,
-de connecteurs et de serveurs MCP, mais aussi la clé de chiffrement de **chaque
+de connecteurs et de serveurs MCP, les secrets 2FA, mais aussi la clé de chiffrement de **chaque
 document**. Remplacée sans la procédure ci-dessous, tous les documents chiffrés
 deviennent illisibles. Sans l'ancienne clé, la perte est définitive.
 
@@ -51,6 +51,16 @@ Si le script signale des éléments illisibles, vérifiez d'abord que
 `.env` : les documents redeviennent lisibles. Suivez ensuite la procédure avec
 `--ignorer-illisibles` ; seules les clés saisies entre-temps seront à ressaisir,
 ainsi que les documents importés entre-temps à réimporter.
+
+**Ancienne clé perdue ?** Les codes 2FA sont refusés. Chacun se connecte avec un
+code de secours, ou un administrateur réinitialise sa 2FA dans **Admin →
+Utilisateurs**. Si plus aucun administrateur ne peut entrer, retirez la 2FA de
+l'un d'eux en base :
+
+```sql
+UPDATE users SET totp_enabled = false, totp_secret = NULL, backup_codes = NULL
+WHERE email = 'admin@cabinet.fr';
+```
 
 ## `AUTH_SECRET`
 
