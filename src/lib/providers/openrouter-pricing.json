@@ -1215,29 +1215,9 @@
   "inputPerMillion": 0.55,
   "outputPerMillion": 2.2
  },
- "openrouter/auto": {
-  "inputPerMillion": -1000000,
-  "outputPerMillion": -1000000
- },
- "openrouter/auto-beta": {
-  "inputPerMillion": -1000000,
-  "outputPerMillion": -1000000
- },
- "openrouter/bodybuilder": {
-  "inputPerMillion": -1000000,
-  "outputPerMillion": -1000000
- },
  "openrouter/free": {
   "inputPerMillion": 0,
   "outputPerMillion": 0
- },
- "openrouter/fusion": {
-  "inputPerMillion": -1000000,
-  "outputPerMillion": -1000000
- },
- "openrouter/pareto-code": {
-  "inputPerMillion": -1000000,
-  "outputPerMillion": -1000000
  },
  "perceptron/perceptron-mk1": {
   "inputPerMillion": 0.15,

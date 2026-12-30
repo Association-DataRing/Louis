@@ -17,6 +17,13 @@ const isProd =
 
 type Level = "debug" | "info" | "warn" | "error";
 
+// Le message d'une erreur Drizzle reprend les paramètres de la requête, donc
+// parfois le texte d'un document ou d'une réponse.
+const hideSqlParams = (_key: string, value: unknown) =>
+  typeof value === "string"
+    ? value.replace(/\nparams: [\s\S]*/, "\nparams: [masqués]")
+    : value;
+
 function emit(level: Level, scope: string, message: string, meta?: unknown) {
   if (isProd) {
     process.stdout.write(
@@ -26,7 +33,7 @@ function emit(level: Level, scope: string, message: string, meta?: unknown) {
         message,
         ...(meta && typeof meta === "object" ? { meta } : meta ? { meta } : {}),
         timestamp: new Date().toISOString(),
-      }) + "\n"
+      }, hideSqlParams) + "\n"
     );
   } else {
     const prefix = `[${level}] [${scope}]`;
