@@ -1,7 +1,7 @@
-import { headers } from "next/headers";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  auditLog,
   projects,
   projectMembers,
   users,
@@ -93,24 +93,35 @@ export async function resolveProjectAccess(
   };
 }
 
+/** Un même projet rouvert ou rafraîchi dans ce délai compte pour une visite. */
+const ADMIN_VISIT = sql`interval '5 minutes'`;
+
 /**
  * Trace la consultation d'un projet par un admin qui n'en est ni propriétaire
- * ni membre. À appeler depuis une page, une fois par affichage : une action
- * serveur ré-affiche la page dans sa réponse, ce qui n'est pas une nouvelle
- * consultation (en-tête `next-action`).
+ * ni membre. À appeler depuis une page. Une action serveur ré-affiche la page :
+ * d'où le dédoublonnage, fait en base car rien de fiable ne la distingue d'une
+ * visite dans la requête.
  */
 export async function auditAdminAccess(
   userId: string,
-  access: ProjectAccess
+  { projectId, projectName, isOwner, isMember }: ProjectAccess
 ): Promise<void> {
-  if (access.isOwner || access.isMember) return;
-  if ((await headers()).has("next-action")) return;
-  await recordAudit({
-    userId,
-    action: "project.admin.access",
-    target: access.projectName,
-    meta: { projectId: access.projectId },
-  });
+  if (isOwner || isMember) return;
+  const action = "project.admin.access";
+  const [recent] = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.userId, userId),
+        eq(auditLog.action, action),
+        sql`${auditLog.meta}->>'projectId' = ${projectId}`,
+        sql`${auditLog.createdAt} > now() - ${ADMIN_VISIT}`
+      )
+    )
+    .limit(1);
+  if (recent) return;
+  await recordAudit({ userId, action, target: projectName, meta: { projectId } });
 }
 
 /**

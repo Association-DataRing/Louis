@@ -21,7 +21,9 @@ export function ReindexAllButton() {
   function run(onlyUnindexed: boolean) {
     startTransition(async () => {
       const r = await reindexAllDocumentsAction({ onlyUnindexed });
-      if (r.noKey && r.indexed === 0 && r.skipped === 0) {
+      if (r.limited) {
+        toast.error(t("rateLimited"));
+      } else if (r.noKey && r.indexed === 0 && r.skipped === 0) {
         toast.error(t("noKey"));
       } else if (r.failed === 0 && !r.messagesOk) {
         toast.warning(t("messagesFailed"));

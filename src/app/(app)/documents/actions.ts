@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { deleteDocumentFiles } from "@/lib/document-files";
 import { recordAudit } from "@/lib/audit";
+import { rateLimit } from "@/lib/rate-limit";
 import { isStaleEmbedding } from "@/lib/rag/embed";
 import {
   isLatestVersion,
@@ -91,8 +92,11 @@ export async function deleteDocument(id: string): Promise<void> {
  * ou échec d'embedding). Idempotent — remplace les chunks existants. */
 export async function reindexDocumentAction(
   documentId: string
-): Promise<ReindexResult> {
+): Promise<ReindexResult | { ok: false; reason: "rate_limited" }> {
   const userId = await requireUserId();
+  if (!(await rateLimit("upload", userId)).allowed) {
+    return { ok: false, reason: "rate_limited" };
+  }
   const result = await reindexDocument(userId, documentId);
   revalidatePath("/documents");
   return result;
@@ -110,9 +114,20 @@ export async function reindexAllDocumentsAction(
   noKey: boolean;
   skipped: number;
   messagesOk: boolean;
+  limited?: true;
 }> {
   const { onlyUnindexed = true } = opts;
   const userId = await requireUserId();
+  if (!(await rateLimit("upload", userId)).allowed) {
+    return {
+      indexed: 0,
+      failed: 0,
+      noKey: false,
+      skipped: 0,
+      messagesOk: false,
+      limited: true,
+    };
+  }
 
   const allDocs = await db
     .select({ id: documents.id })

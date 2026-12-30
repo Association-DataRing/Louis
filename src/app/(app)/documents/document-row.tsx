@@ -129,6 +129,8 @@ export function DocumentRow({
         toast.error(t("toastNoMistralKey"));
       } else if (r.reason === "no_text") {
         toast.error(t("toastNoText"));
+      } else if (r.reason === "rate_limited") {
+        toast.error(t("toastRateLimited"));
       } else {
         toast.error(t("toastIndexFailed"));
       }

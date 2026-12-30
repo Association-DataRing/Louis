@@ -73,7 +73,8 @@
     "toastIndexed": "{count, plural, one {Document indexed (# segment).} other {Document indexed (# segments).}}",
     "toastNoMistralKey": "Cannot index: add a Mistral key, or ask your administrator to configure a local embedding model.",
     "toastNoText": "No usable text to index.",
-    "toastIndexFailed": "Indexing failed."
+    "toastIndexFailed": "Indexing failed.",
+    "toastRateLimited": "Too many indexing requests in a short time. Try again later."
   },
   "page": {
     "eyebrow": "Files · folders · versions",
@@ -101,7 +102,8 @@
     "title": "Index documents not yet indexed for semantic search (RAG)",
     "button": "Index",
     "indexNew": "Index new documents",
-    "reindexAll": "Reindex everything (force)"
+    "reindexAll": "Reindex everything (force)",
+    "rateLimited": "Too many indexing requests in a short time. Try again later."
   },
   "uploadButton": {
     "uploadError": "{count, plural, one {# file out of {total} could not be imported.} other {# files out of {total} could not be imported.}}",
