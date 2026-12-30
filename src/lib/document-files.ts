@@ -11,7 +11,9 @@ export async function deleteDocumentFiles(
 ): Promise<void> {
   const keys = docs
     .flatMap((d) => [d.storageKey, d.previewStorageKey])
-    .filter((k): k is string => k !== null);
+    .filter((k): k is string => k !== null)
+    // Original en clair que encrypt-backfill n'a pas encore supprimé.
+    .flatMap((k) => (k.endsWith(".enc") ? [k, k.slice(0, -4)] : [k]));
   for (const r of await Promise.allSettled(keys.map((k) => deleteObject(k)))) {
     if (r.status === "rejected") {
       log.warn("documents", "fichier non supprimé du stockage", {
