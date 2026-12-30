@@ -455,8 +455,10 @@ export async function POST(req: Request) {
     execute: async ({ writer }) => {
       // Dès le début : après un Stop ou une erreur au premier tour, le client
       // sait quelle conversation continuer au lieu d'en créer une seconde.
+      // `start` doit rester le premier fragment : écrit avant lui, tout autre
+      // crée côté client un message provisoire, et la réponse s'affiche deux fois.
       writer.write({
-        type: "message-metadata",
+        type: "start",
         messageMetadata: {
           conversationId: finalConversationId,
           ...(userMessageId ? { userMessageId } : {}),
